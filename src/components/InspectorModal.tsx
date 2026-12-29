@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Player, type PlayerRef } from '@remotion/player';
 import { PreviewStage, type BackgroundMode } from '../compositions/PreviewStage';
 import type { TemplateRegistryEntry } from '../templates/registry';
@@ -62,6 +62,21 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
   const [exportAccordionOpen, setExportAccordionOpen] = useState(false);
   const [copiedBanner, setCopiedBanner] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [mergedCleanAvailable, setMergedCleanAvailable] = useState(false);
+  const [videoError, setVideoError] = useState<string | null>(null);
+  const bgAccordionRef = useRef<HTMLDivElement>(null);
+  const exportAccordionRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    fetch('/__workflow-status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && typeof data.mergedClean === 'boolean') {
+          setMergedCleanAvailable(data.mergedClean);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const startTimeSec = Number(propsState.start_time ?? 0);
   const durationSec = Math.max(1.5, Number(propsState.duration_sec ?? 5.0));
@@ -139,6 +154,7 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
       URL.revokeObjectURL(videoUrl);
     }
     const nextUrl = URL.createObjectURL(file);
+    setVideoError(null);
     setVideoUrl(nextUrl);
     setIsObjectUrl(true);
     setVideoLabel(file.name);
@@ -146,14 +162,23 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
   };
 
   const handleLoadMergedClean = () => {
+    if (!mergedCleanAvailable) {
+      setVideoError('Local ./output/merged_clean.mp4 was not found. Use "Pick Local MP4…" or drag & drop a video file onto the preview.');
+      return;
+    }
     if (isObjectUrl && videoUrl) {
       URL.revokeObjectURL(videoUrl);
     }
+    setVideoError(null);
     setVideoUrl(MERGED_CLEAN_URL);
     setIsObjectUrl(false);
     setVideoLabel('./output/merged_clean.mp4');
     setBgMode('video');
   };
+
+  const handleVideoError = useCallback((msg: string) => {
+    setVideoError(msg);
+  }, []);
 
   const handlePropChange = (key: string, value: unknown) => {
     setPropsState((prev) => ({ ...prev, [key]: value }));
@@ -320,6 +345,7 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
                   startTimeSec,
                   muted,
                   showSafeZones,
+                  onVideoError: handleVideoError,
                 }}
                 durationInFrames={durationInFrames}
                 compositionWidth={1280}
@@ -374,11 +400,19 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
             </div>
 
             {/* Background Mode Switcher + Local Video Picker (Collapsible Accordion) */}
-            <div className="eg-section">
+            <div className="eg-section" ref={bgAccordionRef}>
               <button
                 type="button"
                 className="eg-section-header"
-                onClick={() => setBgAccordionOpen((v) => !v)}
+                onClick={() => {
+                  const next = !bgAccordionOpen;
+                  setBgAccordionOpen(next);
+                  if (next) {
+                    requestAnimationFrame(() =>
+                      bgAccordionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+                    );
+                  }
+                }}
                 aria-expanded={bgAccordionOpen}
               >
                 <span>
@@ -404,8 +438,12 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
                       ).map(([mode, label]) => (
                         <button
                           key={mode}
+                          type="button"
                           className={`seg-btn ${bgMode === mode ? 'active' : ''}`}
-                          onClick={() => setBgMode(mode)}
+                          onClick={() => {
+                            setBgMode(mode);
+                            if (mode !== 'video') setVideoError(null);
+                          }}
                         >
                           {label}
                         </button>
@@ -416,13 +454,19 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
                   <div className="panel-row video-picker-row">
                     <div>
                       <span className="panel-title">Local Video Overlay</span>
-                      <div className="video-status">{videoLabel} (drag &amp; drop any MP4 onto preview)</div>
+                      <div className="video-status">{videoLabel} (drag &amp; drop any MP4/WebM onto preview)</div>
                     </div>
                     <div className="video-actions">
-                      <button className="btn btn-secondary" onClick={handleLoadMergedClean}>
-                        Load ./output/merged_clean.mp4
-                      </button>
-                      <button className="btn btn-secondary" onClick={() => fileInputRef.current?.click()}>
+                      {mergedCleanAvailable && (
+                        <button type="button" className="btn btn-secondary" onClick={handleLoadMergedClean}>
+                          Load ./output/merged_clean.mp4
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => fileInputRef.current?.click()}
+                      >
                         Pick Local MP4…
                       </button>
                       <input
@@ -438,6 +482,8 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
                       />
                     </div>
                   </div>
+
+                  {videoError && <div className="download-error">{videoError}</div>}
 
                   {/* Start Time Sync Bar */}
                   <div className="panel-row start-time-row">
@@ -476,11 +522,19 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
             </div>
 
             {/* Single-Template Multi-Resolution Download + Alpha Export CLI Command + Copy Cue JSON (Collapsible Accordion) */}
-            <div className="eg-section">
+            <div className="eg-section" ref={exportAccordionRef}>
               <button
                 type="button"
                 className="eg-section-header"
-                onClick={() => setExportAccordionOpen((v) => !v)}
+                onClick={() => {
+                  const next = !exportAccordionOpen;
+                  setExportAccordionOpen(next);
+                  if (next) {
+                    requestAnimationFrame(() =>
+                      exportAccordionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+                    );
+                  }
+                }}
                 aria-expanded={exportAccordionOpen}
               >
                 <span>

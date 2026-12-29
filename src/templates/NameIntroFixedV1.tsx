@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, Img, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
 import { z } from 'zod';
 import {
@@ -13,15 +13,16 @@ export const NameIntroFixedV1Schema = TopicSpanBaseSchema.extend({
   name: z.string().default('NATALIE BRATTON').describe('Speaker Name'),
   role_brokerage: z.string().default('REALTOR, OKC · RE/MAX FIRST').describe('Role & Brokerage'),
   polarity: z.enum(['light_off_white', 'dark_slate_glass']).default('light_off_white').describe('Surface Polarity'),
-  logo_url: z
-    .string()
-    .default('/__workflow/03_assets/logos_overlays/bratton_skyline_emblem.png')
-    .describe('Logo URL'),
+  logo_url: z.string().default('').describe('Logo URL (optional custom image)'),
 });
 
 export type NameIntroFixedV1Props = z.infer<typeof NameIntroFixedV1Schema>;
 
 export const NameIntroFixedV1: React.FC<NameIntroFixedV1Props> = (props) => {
+  const [logoError, setLogoError] = useState(false);
+  useEffect(() => {
+    setLogoError(false);
+  }, [props.logo_url]);
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const { totalFrames, exitStartFrame, exitFrames, isLongSpan } = computeFrameTiming(
@@ -208,7 +209,22 @@ export const NameIntroFixedV1: React.FC<NameIntroFixedV1Props> = (props) => {
             transform: `scale(${badgeScale})`,
           }}
         >
-          <Img src={props.logo_url} style={{ width: 64, height: 64, objectFit: 'contain' }} />
+          {props.logo_url && !logoError ? (
+            <Img
+              src={props.logo_url}
+              style={{ width: 64, height: 64, objectFit: 'contain' }}
+              onError={() => setLogoError(true)}
+            />
+          ) : (
+            <svg width={64} height={64} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+              <rect x="8" y="34" width="10" height="20" rx="1.5" fill={BRAND_PALETTE.darkSlate} />
+              <rect x="21" y="20" width="12" height="34" rx="1.5" fill={BRAND_PALETTE.deepCharcoal} />
+              <rect x="26" y="11" width="2" height="9" fill={accent} />
+              <rect x="36" y="27" width="10" height="27" rx="1.5" fill={BRAND_PALETTE.darkSlate} />
+              <rect x="49" y="38" width="7" height="16" rx="1.5" fill={accent} />
+              <line x1="6" y1="54" x2="58" y2="54" stroke={accent} strokeWidth="3" strokeLinecap="round" />
+            </svg>
+          )}
         </div>
       </div>
     </AbsoluteFill>

@@ -5,7 +5,7 @@ import type { TemplateRegistryEntry } from '../templates/registry';
 
 export type BackgroundMode = 'checkerboard' | 'dark' | 'light' | 'video';
 
-export interface PreviewStageProps {
+export type PreviewStageProps = {
   template: TemplateRegistryEntry;
   templateProps: Record<string, unknown>;
   bgMode: BackgroundMode;
@@ -13,7 +13,8 @@ export interface PreviewStageProps {
   startTimeSec: number;
   muted: boolean;
   showSafeZones: boolean;
-}
+  onVideoError?: (message: string) => void;
+};
 
 /**
  * Two-Layer Live Preview Stage:
@@ -29,8 +30,15 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
   startTimeSec,
   muted,
   showSafeZones,
+  onVideoError,
 }) => {
   const { fps } = useVideoConfig();
+  const [videoFailed, setVideoFailed] = React.useState(false);
+
+  React.useEffect(() => {
+    setVideoFailed(false);
+  }, [videoUrl]);
+
   const TemplateComponent = template.component;
   const startFrom = Math.max(0, Math.round(startTimeSec * fps));
 
@@ -51,13 +59,17 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
 
   return (
     <AbsoluteFill style={bgStyle}>
-      {bgMode === 'video' && videoUrl && (
+      {bgMode === 'video' && videoUrl && !videoFailed && (
         <AbsoluteFill>
           <Video
             src={videoUrl}
             startFrom={startFrom}
             muted={muted}
             style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            onError={() => {
+              setVideoFailed(true);
+              onVideoError?.('Could not load video overlay. Pick a local MP4/WebM file or drag & drop one onto the preview.');
+            }}
           />
         </AbsoluteFill>
       )}

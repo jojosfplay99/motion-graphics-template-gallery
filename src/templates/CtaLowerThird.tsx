@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, Img, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
 import { z } from 'zod';
 import {
@@ -13,15 +13,16 @@ export const CtaLowerThirdSchema = TopicSpanBaseSchema.extend({
   pill_text: z.string().default('LINK IN DESCRIPTION').describe('Top-Right Pill'),
   headline: z.string().default('FREE OKC RELOCATION GUIDE').describe('CTA Headline'),
   show_cover: z.boolean().default(true).describe('Show Guide Cover'),
-  cover_url: z
-    .string()
-    .default('/__workflow/03_assets/logo%20and%20image/okc_relocation_guide_2026.png')
-    .describe('Cover Image URL'),
+  cover_url: z.string().default('').describe('Cover Image URL (optional custom image)'),
 });
 
 export type CtaLowerThirdProps = z.infer<typeof CtaLowerThirdSchema>;
 
 export const CtaLowerThird: React.FC<CtaLowerThirdProps> = (props) => {
+  const [coverError, setCoverError] = useState(false);
+  useEffect(() => {
+    setCoverError(false);
+  }, [props.cover_url]);
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const { totalFrames, exitStartFrame, isLongSpan } = computeFrameTiming(
@@ -122,7 +123,47 @@ export const CtaLowerThird: React.FC<CtaLowerThirdProps> = (props) => {
               transform: `translateY(${(1 - textProg) * 28 + exitProg * 32}px)`,
             }}
           >
-            <Img src={props.cover_url} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            {props.cover_url && !coverError ? (
+              <Img
+                src={props.cover_url}
+                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                onError={() => setCoverError(true)}
+              />
+            ) : (
+              <div
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  background: `linear-gradient(155deg, ${BRAND_PALETTE.darkSlate} 0%, ${BRAND_PALETTE.deepCharcoal} 100%)`,
+                  padding: '14px 12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  color: BRAND_PALETTE.offWhite,
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: 9,
+                    fontWeight: 800,
+                    letterSpacing: '0.12em',
+                    color: accent,
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  2026 Edition
+                </div>
+                <div>
+                  <div style={{ fontSize: 16, fontWeight: 900, lineHeight: 1.05, letterSpacing: '-0.02em' }}>
+                    OKC
+                  </div>
+                  <div style={{ fontSize: 10, fontWeight: 700, lineHeight: 1.15, marginTop: 3, color: '#D1D5DB' }}>
+                    RELOCATION GUIDE
+                  </div>
+                </div>
+                <div style={{ height: 3, width: '100%', borderRadius: 2, backgroundColor: accent }} />
+              </div>
+            )}
           </div>
         )}
 

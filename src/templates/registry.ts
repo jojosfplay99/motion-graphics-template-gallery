@@ -189,7 +189,7 @@ export const TEMPLATE_REGISTRY: TemplateRegistryEntry<any>[] = [
       name: 'NATALIE BRATTON',
       role_brokerage: 'REALTOR, OKC · RE/MAX FIRST',
       polarity: 'light_off_white',
-      logo_url: '/__workflow/03_assets/logos_overlays/bratton_skyline_emblem.png',
+      logo_url: '',
     },
   },
   {
@@ -241,7 +241,7 @@ export const TEMPLATE_REGISTRY: TemplateRegistryEntry<any>[] = [
       pill_text: 'LINK IN DESCRIPTION',
       headline: 'FREE OKC RELOCATION GUIDE',
       show_cover: true,
-      cover_url: '/__workflow/03_assets/logo%20and%20image/okc_relocation_guide_2026.png',
+      cover_url: '',
     },
   },
   {

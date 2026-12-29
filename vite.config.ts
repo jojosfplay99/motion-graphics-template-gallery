@@ -87,6 +87,21 @@ function localWorkflowMediaPlugin(): Plugin {
         }
       });
 
+      server.middlewares.use('/__workflow-status', (req, res, next) => {
+        if (req.method !== 'GET') {
+          next();
+          return;
+        }
+        const mergedCleanPath = path.resolve(WORKFLOW_ROOT, 'output/merged_clean.mp4');
+        const exists =
+          mergedCleanPath.startsWith(WORKFLOW_ROOT) &&
+          fs.existsSync(mergedCleanPath) &&
+          fs.statSync(mergedCleanPath).isFile();
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ mergedClean: exists }));
+      });
+
       server.middlewares.use('/__saved', (req, res, next) => {
         if (req.method === 'GET') {
           try {
@@ -166,6 +181,7 @@ function localWorkflowMediaPlugin(): Plugin {
             const templateId = String(payload.templateId || compositionId || 'template').replace(/[^a-zA-Z0-9_-]/g, '');
             if (!compositionId) {
               res.statusCode = 400;
+              res.setHeader('Content-Type', 'application/json');
               res.end(JSON.stringify({ error: 'Missing compositionId' }));
               return;
             }
@@ -178,8 +194,9 @@ function localWorkflowMediaPlugin(): Plugin {
 
             fs.writeFileSync(tmpProps, JSON.stringify(payload.props || {}, null, 2), 'utf8');
 
+            const remotionCli = path.join(GALLERY_ROOT, 'node_modules', '@remotion', 'cli', 'remotion-cli.js');
             const remotionArgs = [
-              'remotion',
+              remotionCli,
               'render',
               'src/compositions/RemotionRoot.tsx',
               compositionId,
@@ -202,17 +219,23 @@ function localWorkflowMediaPlugin(): Plugin {
               remotionArgs.push('--codec=h264');
             }
 
-            const child = spawn('npx', remotionArgs, {
+            const child = spawn(process.execPath, remotionArgs, {
               cwd: GALLERY_ROOT,
-              shell: true,
+              shell: false,
               stdio: ['ignore', 'pipe', 'pipe'],
             });
 
-            let stderrBuf = '';
-            child.stderr?.on('data', (d) => {
-              stderrBuf += d.toString();
-            });
+            let outputBuf = '';
+            const appendOutput = (d: Buffer) => {
+              outputBuf += d.toString();
+              if (outputBuf.length > 8000) {
+                outputBuf = outputBuf.slice(-8000);
+              }
+            };
+            child.stdout?.on('data', appendOutput);
+            child.stderr?.on('data', appendOutput);
 
+            let finished = false;
             const cleanup = () => {
               try {
                 if (fs.existsSync(tmpProps)) fs.unlinkSync(tmpProps);
@@ -222,14 +245,35 @@ function localWorkflowMediaPlugin(): Plugin {
               } catch {}
             };
 
+            res.on('close', () => {
+              if (!finished && !res.writableEnded) {
+                finished = true;
+                try {
+                  child.kill('SIGTERM');
+                } catch {}
+                cleanup();
+              }
+            });
+
+            child.on('error', (err) => {
+              if (finished || res.writableEnded) return;
+              finished = true;
+              cleanup();
+              res.statusCode = 500;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ error: `Failed to start Remotion render: ${err.message}` }));
+            });
+
             child.on('close', (code) => {
+              if (finished || res.writableEnded) return;
+              finished = true;
               if (code !== 0 || !fs.existsSync(tmpOut)) {
                 cleanup();
                 res.statusCode = 500;
                 res.setHeader('Content-Type', 'application/json');
                 res.end(
                   JSON.stringify({
-                    error: `Render failed (exit ${code}). ${stderrBuf.slice(-400)}`,
+                    error: `Render failed (exit ${code}). ${outputBuf.trim().slice(-500)}`,
                   })
                 );
                 return;
@@ -261,7 +305,9 @@ function localWorkflowMediaPlugin(): Plugin {
 export default defineConfig({
   plugins: [react(), localWorkflowMediaPlugin()],
   server: {
-    port: 5178,
-    strictPort: false,
+    host: '0.0.0.0',
+    port: 3000,
+    strictPort: true,
+    allowedHosts: true,
   },
 });

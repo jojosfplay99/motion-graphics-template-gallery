@@ -3,7 +3,171 @@ import { BRAND_PALETTE } from '../types/cueSchema';
 import { RveTemplatePropsSchema, wrapRveTemplate } from './RveTemplateWrapper';
 import type { TemplateCategory, TemplateRegistryEntry } from './registry';
 
-const RVE_MODULES = import.meta.glob<{ default: React.FC }>('./rve/*.tsx', { eager: true });
+import AnimatedList from './rve/animated-list';
+import AnimatedText from './rve/animated-text';
+import AreaChart from './rve/area-chart';
+import BlindsTransition from './rve/blinds-transition';
+import BokehCircles from './rve/bokeh-circles';
+import BounceText from './rve/bounce-text';
+import BubblePopText from './rve/bubble-pop-text';
+import CameraShake from './rve/camera-shake';
+import CardFlip from './rve/card-flip';
+import ChapterTitle from './rve/chapter-title';
+import ChartAnimation from './rve/chart-animation';
+import CinematicTitleIntro from './rve/cinematic-title-intro';
+import CircularProgress from './rve/circular-progress';
+import ClockWipe from './rve/clock-wipe';
+import ComparisonChart from './rve/comparison-chart';
+import CountdownIntro from './rve/countdown-intro';
+import CountdownTimer from './rve/countdown-timer';
+import CreditsRoll from './rve/credits-roll';
+import CrossDissolve from './rve/cross-dissolve';
+import DonutChart from './rve/donut-chart';
+import EndCard from './rve/end-card';
+import FadeThroughBlack from './rve/fade-through-black';
+import FilmBurn from './rve/film-burn';
+import FloatingBubbleText from './rve/floating-bubble-text';
+import GalleryGrid from './rve/gallery-grid';
+import GeometricPatterns from './rve/geometric-patterns';
+import GlitchText from './rve/glitch-text';
+import GradientShift from './rve/gradient-shift';
+import GridPulse from './rve/grid-pulse';
+import ImageCarousel from './rve/image-carousel';
+import ImageComparisonSlider from './rve/image-comparison-slider';
+import ImageZoomReveal from './rve/image-zoom-reveal';
+import IrisTransition from './rve/iris-transition';
+import KenBurns from './rve/ken-burns';
+import LetterboxReveal from './rve/letterbox-reveal';
+import LineChart from './rve/line-chart';
+import LiquidWave from './rve/liquid-wave';
+import LogoBlurReveal from './rve/logo-blur-reveal';
+import LogoBounceDrop from './rve/logo-bounce-drop';
+import LogoFadeReveal from './rve/logo-fade-reveal';
+import LogoGlitchReveal from './rve/logo-glitch-reveal';
+import LogoScaleRotate from './rve/logo-scale-rotate';
+import LogoSpinReveal from './rve/logo-spin-reveal';
+import LogoSplitReveal from './rve/logo-split-reveal';
+import LogoStrokeDraw from './rve/logo-stroke-draw';
+import LogoTypewriter from './rve/logo-typewriter';
+import LowerThird from './rve/lower-third';
+import MasonryGallery from './rve/masonry-gallery';
+import MatrixRain from './rve/matrix-rain';
+import MorphTransition from './rve/morph-transition';
+import NoiseGrain from './rve/noise-grain';
+import NotificationPop from './rve/notification-pop';
+import ParallaxPan from './rve/parallax-pan';
+import ParticleExplosion from './rve/particle-explosion';
+import PhotoStack from './rve/photo-stack';
+import PictureInPicture from './rve/picture-in-picture';
+import PieChart from './rve/pie-chart';
+import PixelTransition from './rve/pixel-transition';
+import PolaroidFrame from './rve/polaroid-frame';
+import PoppingText from './rve/popping-text';
+import ProgressBars from './rve/progress-bars';
+import ProgressSteps from './rve/progress-steps';
+import PulsingText from './rve/pulsing-text';
+import PushTransition from './rve/push-transition';
+import QuoteCard from './rve/quote-card';
+import RotatingCarousel from './rve/rotating-carousel';
+import SlideText from './rve/slide-text';
+import SlideWipe from './rve/slide-wipe';
+import SoundWave from './rve/sound-wave';
+import SplitScreen from './rve/split-screen';
+import SpotlightReveal from './rve/spotlight-reveal';
+import Starfield from './rve/starfield';
+import StatCounter from './rve/stat-counter';
+import SubscribeReminder from './rve/subscribe-reminder';
+import TextHighlight from './rve/text-highlight';
+import TitleSplit from './rve/title-split';
+import TypewriterSubtitle from './rve/typewriter-subtitle';
+import VignettePulse from './rve/vignette-pulse';
+import WhipPan from './rve/whip-pan';
+import ZoomPulse from './rve/zoom-pulse';
+import ZoomThrough from './rve/zoom-through';
+
+const RVE_COMPONENTS: Record<string, React.FC> = {
+  'animated-list.tsx': AnimatedList,
+  'animated-text.tsx': AnimatedText,
+  'area-chart.tsx': AreaChart,
+  'blinds-transition.tsx': BlindsTransition,
+  'bokeh-circles.tsx': BokehCircles,
+  'bounce-text.tsx': BounceText,
+  'bubble-pop-text.tsx': BubblePopText,
+  'camera-shake.tsx': CameraShake,
+  'card-flip.tsx': CardFlip,
+  'chapter-title.tsx': ChapterTitle,
+  'chart-animation.tsx': ChartAnimation,
+  'cinematic-title-intro.tsx': CinematicTitleIntro,
+  'circular-progress.tsx': CircularProgress,
+  'clock-wipe.tsx': ClockWipe,
+  'comparison-chart.tsx': ComparisonChart,
+  'countdown-intro.tsx': CountdownIntro,
+  'countdown-timer.tsx': CountdownTimer,
+  'credits-roll.tsx': CreditsRoll,
+  'cross-dissolve.tsx': CrossDissolve,
+  'donut-chart.tsx': DonutChart,
+  'end-card.tsx': EndCard,
+  'fade-through-black.tsx': FadeThroughBlack,
+  'film-burn.tsx': FilmBurn,
+  'floating-bubble-text.tsx': FloatingBubbleText,
+  'gallery-grid.tsx': GalleryGrid,
+  'geometric-patterns.tsx': GeometricPatterns,
+  'glitch-text.tsx': GlitchText,
+  'gradient-shift.tsx': GradientShift,
+  'grid-pulse.tsx': GridPulse,
+  'image-carousel.tsx': ImageCarousel,
+  'image-comparison-slider.tsx': ImageComparisonSlider,
+  'image-zoom-reveal.tsx': ImageZoomReveal,
+  'iris-transition.tsx': IrisTransition,
+  'ken-burns.tsx': KenBurns,
+  'letterbox-reveal.tsx': LetterboxReveal,
+  'line-chart.tsx': LineChart,
+  'liquid-wave.tsx': LiquidWave,
+  'logo-blur-reveal.tsx': LogoBlurReveal,
+  'logo-bounce-drop.tsx': LogoBounceDrop,
+  'logo-fade-reveal.tsx': LogoFadeReveal,
+  'logo-glitch-reveal.tsx': LogoGlitchReveal,
+  'logo-scale-rotate.tsx': LogoScaleRotate,
+  'logo-spin-reveal.tsx': LogoSpinReveal,
+  'logo-split-reveal.tsx': LogoSplitReveal,
+  'logo-stroke-draw.tsx': LogoStrokeDraw,
+  'logo-typewriter.tsx': LogoTypewriter,
+  'lower-third.tsx': LowerThird,
+  'masonry-gallery.tsx': MasonryGallery,
+  'matrix-rain.tsx': MatrixRain,
+  'morph-transition.tsx': MorphTransition,
+  'noise-grain.tsx': NoiseGrain,
+  'notification-pop.tsx': NotificationPop,
+  'parallax-pan.tsx': ParallaxPan,
+  'particle-explosion.tsx': ParticleExplosion,
+  'photo-stack.tsx': PhotoStack,
+  'picture-in-picture.tsx': PictureInPicture,
+  'pie-chart.tsx': PieChart,
+  'pixel-transition.tsx': PixelTransition,
+  'polaroid-frame.tsx': PolaroidFrame,
+  'popping-text.tsx': PoppingText,
+  'progress-bars.tsx': ProgressBars,
+  'progress-steps.tsx': ProgressSteps,
+  'pulsing-text.tsx': PulsingText,
+  'push-transition.tsx': PushTransition,
+  'quote-card.tsx': QuoteCard,
+  'rotating-carousel.tsx': RotatingCarousel,
+  'slide-text.tsx': SlideText,
+  'slide-wipe.tsx': SlideWipe,
+  'sound-wave.tsx': SoundWave,
+  'split-screen.tsx': SplitScreen,
+  'spotlight-reveal.tsx': SpotlightReveal,
+  'starfield.tsx': Starfield,
+  'stat-counter.tsx': StatCounter,
+  'subscribe-reminder.tsx': SubscribeReminder,
+  'text-highlight.tsx': TextHighlight,
+  'title-split.tsx': TitleSplit,
+  'typewriter-subtitle.tsx': TypewriterSubtitle,
+  'vignette-pulse.tsx': VignettePulse,
+  'whip-pan.tsx': WhipPan,
+  'zoom-pulse.tsx': ZoomPulse,
+  'zoom-through.tsx': ZoomThrough,
+};
 
 interface RveMeta {
   file: string;
@@ -125,8 +289,8 @@ function toPascalId(slug: string): string {
 }
 
 export const RVE_TEMPLATE_ENTRIES: TemplateRegistryEntry<any>[] = RVE_META.flatMap((meta) => {
-  const mod = RVE_MODULES[`./rve/${meta.file}`];
-  if (!mod || !mod.default) return [];
+  const Component = RVE_COMPONENTS[meta.file];
+  if (!Component) return [];
   const slug = meta.file.replace(/\.tsx$/, '');
   return [
     {
@@ -136,7 +300,7 @@ export const RVE_TEMPLATE_ENTRIES: TemplateRegistryEntry<any>[] = RVE_META.flatM
       category: meta.category,
       description: `${meta.description} (RVE MIT)`,
       heroFrame: 45,
-      component: wrapRveTemplate(mod.default),
+      component: wrapRveTemplate(Component),
       schema: RveTemplatePropsSchema,
       defaultProps: {
         topic_label: meta.name,
