@@ -5,7 +5,7 @@ import {
   type TemplateCategory,
   type TemplateRegistryEntry,
 } from './templates/registry';
-import { GalleryCard } from './components/GalleryCard';
+import { GalleryCard, type TemplateMetaOverride } from './components/GalleryCard';
 import { InspectorModal } from './components/InspectorModal';
 import { BrandThemeDrawer } from './components/BrandThemeDrawer';
 import {
@@ -30,11 +30,14 @@ import {
 } from './utils/idbStorage';
 
 const STORAGE_KEY = 'remotion_gallery_saved_templates_v1';
+const META_STORAGE_KEY = 'remotion_gallery_template_meta_v1';
 
 export type SavedTemplatesMap = Record<
   string,
   { savedAt: string; props: Record<string, unknown> }
 >;
+
+export type TemplateMetaMap = Record<string, TemplateMetaOverride>;
 
 type GalleryView = 'all' | 'saved';
 
@@ -83,6 +86,14 @@ export const App: React.FC = () => {
   const [dbReady, setDbReady] = useState(false);
   const [dbAvailable, setDbAvailable] = useState(false);
   const [dbNoticeDismissed, setDbNoticeDismissed] = useState(false);
+  const [templateMetaMap, setTemplateMetaMap] = useState<TemplateMetaMap>(() => {
+    try {
+      const raw = localStorage.getItem(META_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
 
   // Hydrate persistently from IndexedDB (migrating legacy localStorage on first run)
   useEffect(() => {
@@ -104,6 +115,7 @@ export const App: React.FC = () => {
             storedDismissed,
             storedIdentity,
             storedApplyLogo,
+            storedMetaMap,
           ] = await Promise.all([
             loadAllSavedTemplates(),
             getSetting<BrandTheme>('brand_theme'),
@@ -112,6 +124,7 @@ export const App: React.FC = () => {
             getSetting<boolean>('db_notice_dismissed'),
             getSetting<BrandIdentity>('brand_identity'),
             getSetting<boolean>('apply_logo_to_templates'),
+            getSetting<TemplateMetaMap>('template_meta_overrides'),
           ]);
           if (!active) return;
           idbTemplates = loadedTemplates;
@@ -136,6 +149,9 @@ export const App: React.FC = () => {
           }
           if (typeof storedApplyLogo === 'boolean') {
             setApplyLogoToTemplates(storedApplyLogo);
+          }
+          if (storedMetaMap && typeof storedMetaMap === 'object') {
+            setTemplateMetaMap(storedMetaMap);
           }
         } catch {
           if (active) setDbAvailable(false);
@@ -226,6 +242,32 @@ export const App: React.FC = () => {
     void setSetting('apply_logo_to_templates', applyLogoToTemplates).catch(() => {});
   }, [applyLogoToTemplates, dbReady, dbAvailable]);
 
+  useEffect(() => {
+    if (!dbReady) return;
+    if (dbAvailable) {
+      void setSetting('template_meta_overrides', templateMetaMap).catch(() => {});
+    } else {
+      try {
+        localStorage.setItem(META_STORAGE_KEY, JSON.stringify(templateMetaMap));
+      } catch {}
+    }
+  }, [templateMetaMap, dbReady, dbAvailable]);
+
+  const handleUpdateTemplateMeta = (
+    templateId: string,
+    next: TemplateMetaOverride | null
+  ) => {
+    setTemplateMetaMap((prev) => {
+      const updated = { ...prev };
+      if (!next || (!next.name && next.description === undefined)) {
+        delete updated[templateId];
+      } else {
+        updated[templateId] = next;
+      }
+      return updated;
+    });
+  };
+
   const handleDismissDbNotice = () => {
     setDbNoticeDismissed(true);
     if (dbAvailable) {
@@ -291,14 +333,19 @@ export const App: React.FC = () => {
       if (view === 'saved' && !savedMap[t.id]) return false;
       if (category !== 'All' && t.category !== category) return false;
       if (!q) return true;
+      const custom = templateMetaMap[t.id];
+      const displayName = (custom?.name || t.name).toLowerCase();
+      const displayDesc = (custom?.description ?? t.description).toLowerCase();
       return (
+        displayName.includes(q) ||
         t.name.toLowerCase().includes(q) ||
         t.id.toLowerCase().includes(q) ||
         t.category.toLowerCase().includes(q) ||
+        displayDesc.includes(q) ||
         t.description.toLowerCase().includes(q)
       );
     });
-  }, [view, savedMap, category, search]);
+  }, [view, savedMap, category, search, templateMetaMap]);
 
   useEffect(() => {
     setPage(1);
@@ -544,6 +591,8 @@ export const App: React.FC = () => {
                 template={tpl}
                 savedProps={savedMap[tpl.id]?.props}
                 brandOverrides={savedMap[tpl.id]?.props ? undefined : combinedOverrides}
+                customMeta={templateMetaMap[tpl.id]}
+                onUpdateMeta={handleUpdateTemplateMeta}
                 onSelect={setActiveTemplate}
               />
             );
@@ -667,6 +716,8 @@ export const App: React.FC = () => {
           brandTheme={brandTheme}
           brandIdentity={brandIdentity}
           applyLogoToTemplates={applyLogoToTemplates}
+          customMeta={templateMetaMap[activeTemplate.id]}
+          onUpdateMeta={handleUpdateTemplateMeta}
           onSave={handleSaveTemplate}
           onClose={() => setActiveTemplate(null)}
         />

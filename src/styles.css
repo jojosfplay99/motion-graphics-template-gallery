@@ -654,6 +654,161 @@ textarea {
   opacity: 0.85;
 }
 
+.gallery-card.is-editing {
+  cursor: default;
+  border-color: var(--accent);
+}
+
+.gallery-card.is-editing:hover {
+  transform: none;
+}
+
+.card-edit-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  margin: -3px -4px 0 0;
+  opacity: 0.65;
+  transition: opacity var(--dur) var(--ease), background var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+
+.gallery-card:hover .card-edit-btn,
+.card-edit-btn:focus-visible {
+  opacity: 1;
+}
+
+.card-edit-btn:hover {
+  background: var(--surface-elevated);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.card-inline-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.card-inline-input,
+.card-inline-textarea {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  color: var(--text);
+  font-family: inherit;
+  transition: border-color var(--dur) var(--ease);
+}
+
+.card-inline-input {
+  height: 36px;
+  padding: 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.card-inline-textarea {
+  padding: 8px 10px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  resize: vertical;
+  min-height: 54px;
+}
+
+.card-inline-input:focus,
+.card-inline-textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.card-inline-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.card-inline-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.card-inline-btn {
+  height: 30px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+
+.card-inline-reset {
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 2px;
+  cursor: pointer;
+}
+
+.card-inline-reset:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.modal-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.modal-title-input {
+  height: 34px;
+  background: var(--bg);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  padding: 0 10px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+  min-width: 220px;
+  max-width: 420px;
+}
+
+.modal-title-input:focus {
+  outline: none;
+}
+
+.modal-rename-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+
+.modal-rename-btn:hover {
+  background: var(--surface-elevated);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
 /* ==========================================================================
    EMPTY STATE
    ========================================================================== */

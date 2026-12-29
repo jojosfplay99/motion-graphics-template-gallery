@@ -11,12 +11,16 @@ import {
   type BrandTheme,
 } from '../types/brandTheme';
 
+import type { TemplateMetaOverride } from './GalleryCard';
+
 interface InspectorModalProps {
   template: TemplateRegistryEntry;
   savedProps?: Record<string, unknown>;
   brandTheme: BrandTheme;
   brandIdentity: BrandIdentity;
   applyLogoToTemplates: boolean;
+  customMeta?: TemplateMetaOverride;
+  onUpdateMeta?: (templateId: string, next: TemplateMetaOverride | null) => void;
   onSave: (templateId: string, props: Record<string, unknown> | null) => Promise<void>;
   onClose: () => void;
 }
@@ -37,11 +41,24 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
   brandTheme,
   brandIdentity,
   applyLogoToTemplates,
+  customMeta,
+  onUpdateMeta,
   onSave,
   onClose,
 }) => {
   const playerRef = useRef<PlayerRef>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const displayName = customMeta?.name?.trim() || template.name;
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [draftTitle, setDraftTitle] = useState(displayName);
+
+  useEffect(() => {
+    if (editingTitle) {
+      titleInputRef.current?.focus();
+      titleInputRef.current?.select();
+    }
+  }, [editingTitle]);
 
   const initialProps = useMemo(
     () => (savedProps ? { ...template.defaultProps, ...savedProps } : { ...template.defaultProps }),
@@ -152,7 +169,14 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (editingTitle) {
+          setEditingTitle(false);
+          setDraftTitle(displayName);
+          return;
+        }
+        onClose();
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         void handleSaveClick();
@@ -381,7 +405,82 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
                 </>
               ) : null}
             </div>
-            <h2>{template.name}</h2>
+            {editingTitle ? (
+              <form
+                className="modal-title-row"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const trimmed = draftTitle.trim();
+                  const nextName = trimmed && trimmed !== template.name ? trimmed : undefined;
+                  const existingDesc = customMeta?.description;
+                  if (!nextName && existingDesc === undefined) {
+                    onUpdateMeta?.(template.id, null);
+                  } else {
+                    onUpdateMeta?.(template.id, {
+                      ...(nextName ? { name: nextName } : {}),
+                      ...(existingDesc !== undefined ? { description: existingDesc } : {}),
+                    });
+                  }
+                  setEditingTitle(false);
+                }}
+              >
+                <input
+                  ref={titleInputRef}
+                  type="text"
+                  className="modal-title-input"
+                  value={draftTitle}
+                  onChange={(e) => setDraftTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.stopPropagation();
+                      setEditingTitle(false);
+                      setDraftTitle(displayName);
+                    }
+                  }}
+                  onBlur={() => {
+                    const trimmed = draftTitle.trim();
+                    const nextName = trimmed && trimmed !== template.name ? trimmed : undefined;
+                    const existingDesc = customMeta?.description;
+                    if (!nextName && existingDesc === undefined) {
+                      onUpdateMeta?.(template.id, null);
+                    } else {
+                      onUpdateMeta?.(template.id, {
+                        ...(nextName ? { name: nextName } : {}),
+                        ...(existingDesc !== undefined ? { description: existingDesc } : {}),
+                      });
+                    }
+                    setEditingTitle(false);
+                  }}
+                  aria-label="Edit template name"
+                />
+              </form>
+            ) : (
+              <div className="modal-title-row">
+                <h2>{displayName}</h2>
+                {onUpdateMeta && (
+                  <button
+                    type="button"
+                    className="modal-rename-btn"
+                    onClick={() => {
+                      setDraftTitle(displayName);
+                      setEditingTitle(true);
+                    }}
+                    title="Rename template"
+                    aria-label="Rename template"
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path
+                        d="M12 20H21M16.5 3.5A2.121 2.121 0 0 1 19.5 6.5L7 19L3 20L4 16L16.5 3.5Z"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="modal-header-actions">
