@@ -99,7 +99,7 @@ function localWorkflowMediaPlugin(): Plugin {
           fs.statSync(mergedCleanPath).isFile();
         res.statusCode = 200;
         res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify({ mergedClean: exists }));
+        res.end(JSON.stringify({ mergedClean: exists, localRender: true }));
       });
 
       server.middlewares.use('/__saved', (req, res, next) => {

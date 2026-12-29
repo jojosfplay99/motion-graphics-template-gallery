@@ -3,6 +3,7 @@ import { Player, type PlayerRef } from '@remotion/player';
 import { PreviewStage, type BackgroundMode } from '../compositions/PreviewStage';
 import type { TemplateRegistryEntry } from '../templates/registry';
 import { ZodPropControls } from './ZodPropControls';
+import { renderTemplateInBrowser } from '../utils/clientRender';
 
 interface InspectorModalProps {
   template: TemplateRegistryEntry;
@@ -63,16 +64,27 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
   const [copiedBanner, setCopiedBanner] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [mergedCleanAvailable, setMergedCleanAvailable] = useState(false);
+  const [localRenderAvailable, setLocalRenderAvailable] = useState(false);
+  const [renderProgress, setRenderProgress] = useState<number | null>(null);
   const [videoError, setVideoError] = useState<string | null>(null);
   const bgAccordionRef = useRef<HTMLDivElement>(null);
   const exportAccordionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     fetch('/__workflow-status')
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => {
+        if (!r.ok) return null;
+        const ct = r.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) return null;
+        return r.json();
+      })
       .then((data) => {
-        if (data && typeof data.mergedClean === 'boolean') {
+        if (!data || typeof data !== 'object') return;
+        if (typeof data.mergedClean === 'boolean') {
           setMergedCleanAvailable(data.mergedClean);
+        }
+        if (typeof data.localRender === 'boolean') {
+          setLocalRenderAvailable(data.localRender);
         }
       })
       .catch(() => {});
@@ -238,41 +250,74 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
     return `npx remotion render src/compositions/RemotionRoot.tsx ${template.compositionId} ../output/overlays/${template.id}_${exportResolution}.webm --scale=${scale} --codec=vp9 --image-format=png --pixel-format=yuva420p --props='${propsInline}'`;
   }, [propsState, exportFormat, exportResolution, template]);
 
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+  };
+
   const handleDownloadVideo = async () => {
     if (isDownloading) return;
     setIsDownloading(true);
+    setRenderProgress(null);
     setDownloadError(null);
+
+    const scaleMap = { '720p': 1, '1080p': 1.5, '1440p': 2, '4k': 3 } as const;
+    const downloadName = `${template.id}_${exportResolution}.${exportFormat}`;
+
     try {
-      const resp = await fetch('/__render', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          compositionId: template.compositionId,
-          templateId: template.id,
-          props: propsState,
-          resolution: exportResolution,
-          format: exportFormat,
-        }),
-      });
-      if (!resp.ok) {
-        const errData = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
-        throw new Error(errData.error || `Render failed (HTTP ${resp.status})`);
+      let blob: Blob | null = null;
+
+      if (localRenderAvailable) {
+        const resp = await fetch('/__render', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            compositionId: template.compositionId,
+            templateId: template.id,
+            props: propsState,
+            resolution: exportResolution,
+            format: exportFormat,
+          }),
+        });
+
+        if (resp.ok) {
+          blob = await resp.blob();
+        } else if (resp.status !== 404 && resp.status !== 405) {
+          const errData = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
+          throw new Error(errData.error || `Render failed (HTTP ${resp.status})`);
+        }
       }
-      const blob = await resp.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = blobUrl;
-      a.download = `${template.id}_${exportResolution}.${exportFormat}`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(blobUrl);
+
+      if (!blob) {
+        setRenderProgress(0);
+        blob = await renderTemplateInBrowser({
+          compositionId: template.compositionId,
+          component: template.component,
+          props: propsState,
+          width: 1280,
+          height: 720,
+          fps: FPS,
+          durationInFrames,
+          scale: scaleMap[exportResolution],
+          format: exportFormat,
+          onProgress: (pct) => setRenderProgress(pct),
+        });
+      }
+
+      triggerBlobDownload(blob, downloadName);
       setCopiedBanner(`Downloaded ${exportResolution} .${exportFormat}!`);
       setTimeout(() => setCopiedBanner(null), 2600);
     } catch (err: any) {
       setDownloadError(err?.message || 'Failed to render video.');
     } finally {
       setIsDownloading(false);
+      setRenderProgress(null);
     }
   };
 
@@ -591,7 +636,9 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
                         disabled={isDownloading}
                       >
                         {isDownloading
-                          ? `Rendering ${exportResolution} .${exportFormat}…`
+                          ? renderProgress !== null
+                            ? `Rendering ${exportResolution} .${exportFormat}… ${renderProgress}%`
+                            : `Rendering ${exportResolution} .${exportFormat}…`
                           : `Download Video (${exportResolution} .${exportFormat})`}
                       </button>
                       <button
@@ -608,6 +655,11 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
                       </button>
                     </div>
                   </div>
+                  {!localRenderAvailable && (
+                    <div className="video-status">
+                      Browser export mode (works on Vercel/static hosting). Supports VP9 .webm (Alpha) and H.264 .mp4; use Copy CLI for ProRes .mov.
+                    </div>
+                  )}
                   {downloadError && <div className="download-error">{downloadError}</div>}
                   <pre className="cli-box">{renderCliCommand}</pre>
                 </div>
