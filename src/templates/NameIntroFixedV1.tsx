@@ -13,7 +13,7 @@ export const NameIntroFixedV1Schema = TopicSpanBaseSchema.extend({
   name: z.string().default('NATALIE BRATTON').describe('Speaker Name'),
   role_brokerage: z.string().default('REALTOR, OKC · RE/MAX FIRST').describe('Role & Brokerage'),
   polarity: z.enum(['light_off_white', 'dark_slate_glass']).default('light_off_white').describe('Surface Polarity'),
-  logo_url: z.string().default('').describe('Logo URL (optional custom image)'),
+  logo_url: z.string().default('').describe('Logo / Icon Upload'),
 });
 
 export type NameIntroFixedV1Props = z.infer<typeof NameIntroFixedV1Schema>;

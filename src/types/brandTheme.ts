@@ -12,6 +12,20 @@ export interface BrandTheme {
   isCustom?: boolean;
 }
 
+export interface BrandIdentity {
+  companyName: string;
+  tagline: string;
+  logoUrl: string;
+}
+
+export const DEFAULT_BRAND_IDENTITY: BrandIdentity = {
+  companyName: '',
+  tagline: '',
+  logoUrl: '',
+};
+
+export const BRAND_IDENTITY_STORAGE_KEY = 'remotion_gallery_brand_identity_v1';
+
 export const DEFAULT_BRAND_THEME: BrandTheme = {
   id: 'studio_lime',
   name: 'Studio Lime',

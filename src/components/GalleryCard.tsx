@@ -12,10 +12,10 @@ interface GalleryCardProps {
 const FPS = 30;
 
 /**
- * Low-RAM Gallery Card (safe for 8 GB laptops even with 86+ templates):
+ * Low-RAM Gallery Card:
  * - Never mounts <Video/>
- * - Uses IntersectionObserver to mount <Player/> only when near the viewport
- * - Paused on a single representative heroFrame; plays only on hover
+ * - Uses IntersectionObserver to mount <Player/> only near the viewport
+ * - Shows a completely unobstructed 16:9 preview; plays on hover
  */
 export const GalleryCard: React.FC<GalleryCardProps> = ({
   template,
@@ -23,7 +23,7 @@ export const GalleryCard: React.FC<GalleryCardProps> = ({
   brandOverrides,
   onSelect,
 }) => {
-  const cardRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLElement>(null);
   const playerRef = useRef<PlayerRef>(null);
   const [hovered, setHovered] = useState(false);
   const [isVisible, setIsVisible] = useState(false);
@@ -67,7 +67,7 @@ export const GalleryCard: React.FC<GalleryCardProps> = ({
   };
 
   return (
-    <div
+    <article
       ref={cardRef}
       className="gallery-card"
       onMouseEnter={handleEnter}
@@ -75,6 +75,7 @@ export const GalleryCard: React.FC<GalleryCardProps> = ({
       onClick={() => onSelect(template)}
       role="button"
       tabIndex={0}
+      aria-label={`Open ${template.name} in editor`}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -100,23 +101,36 @@ export const GalleryCard: React.FC<GalleryCardProps> = ({
             style={{ width: '100%', height: '100%' }}
           />
         ) : (
-          <div className="card-placeholder">Scroll to preview</div>
+          <div className="card-placeholder">Preview loading…</div>
         )}
-        <div className="card-badge">{template.category}</div>
-        {savedProps && <div className="card-saved-badge">Saved</div>}
-        <div className="card-hover-hint">{hovered ? 'Playing Preview' : 'Hover to Play · Click to Inspect'}</div>
+
+        <div className="card-hover-affordance" aria-hidden="true">
+          <span className="card-play-chip">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M8 5.5V18.5L18.5 12L8 5.5Z" />
+            </svg>
+            {hovered ? 'Click to customize' : 'Preview'}
+          </span>
+        </div>
       </div>
 
       <div className="card-body">
         <div className="card-title-row">
           <h3>{template.name}</h3>
-          <span className="card-dur">{durationSec.toFixed(1)}s</span>
+        </div>
+        <div className="card-meta-line">
+          <span>{template.category}</span>
+          <span className="card-meta-sep" aria-hidden="true">·</span>
+          <span>{durationSec.toFixed(1)}s</span>
+          {savedProps && (
+            <>
+              <span className="card-meta-sep" aria-hidden="true">·</span>
+              <span className="card-meta-saved">Saved</span>
+            </>
+          )}
         </div>
         <p className="card-desc">{template.description}</p>
-        <div className="card-meta">
-          <code>{template.id}</code>
-        </div>
       </div>
-    </div>
+    </article>
   );
 };

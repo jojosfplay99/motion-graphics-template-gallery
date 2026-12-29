@@ -7,6 +7,7 @@ import { renderTemplateInBrowser } from '../utils/clientRender';
 import {
   getThemeSwatches,
   themeToPropOverrides,
+  type BrandIdentity,
   type BrandTheme,
 } from '../types/brandTheme';
 
@@ -14,6 +15,8 @@ interface InspectorModalProps {
   template: TemplateRegistryEntry;
   savedProps?: Record<string, unknown>;
   brandTheme: BrandTheme;
+  brandIdentity: BrandIdentity;
+  applyLogoToTemplates: boolean;
   onSave: (templateId: string, props: Record<string, unknown> | null) => Promise<void>;
   onClose: () => void;
 }
@@ -32,6 +35,8 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
   template,
   savedProps,
   brandTheme,
+  brandIdentity,
+  applyLogoToTemplates,
   onSave,
   onClose,
 }) => {
@@ -54,7 +59,7 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
   );
   const [bgMode, setBgMode] = useState<BackgroundMode>('checkerboard');
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
-  const [videoLabel, setVideoLabel] = useState<string>('No video loaded');
+  const [videoLabel, setVideoLabel] = useState<string>('No video loaded yet');
   const [isObjectUrl, setIsObjectUrl] = useState(false);
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -66,16 +71,14 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
   const [exportResolution, setExportResolution] = useState<'720p' | '1080p' | '1440p' | '4k'>('1080p');
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
-  const [bgAccordionOpen, setBgAccordionOpen] = useState(false);
-  const [exportAccordionOpen, setExportAccordionOpen] = useState(false);
+  const [stageTab, setStageTab] = useState<'background' | 'export'>('background');
+  const [showDevTools, setShowDevTools] = useState(false);
   const [copiedBanner, setCopiedBanner] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [mergedCleanAvailable, setMergedCleanAvailable] = useState(false);
   const [localRenderAvailable, setLocalRenderAvailable] = useState(false);
   const [renderProgress, setRenderProgress] = useState<number | null>(null);
   const [videoError, setVideoError] = useState<string | null>(null);
-  const bgAccordionRef = useRef<HTMLDivElement>(null);
-  const exportAccordionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     fetch('/__workflow-status')
@@ -102,7 +105,6 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
   const exitBufferSec = Math.min(0.5, Math.max(0.3, Number(propsState.exit_buffer_sec ?? 0.4)));
   const durationInFrames = Math.max(45, Math.round(durationSec * FPS));
 
-  // Revoke any object URL on video swap or modal close to prevent memory leaks (8 GB RAM safe)
   useEffect(() => {
     return () => {
       if (isObjectUrl && videoUrl) {
@@ -111,7 +113,6 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
     };
   }, [isObjectUrl, videoUrl]);
 
-  // Sync frame readout & play/pause state from Player
   useEffect(() => {
     const player = playerRef.current;
     if (!player) return;
@@ -133,7 +134,22 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
     };
   }, []);
 
-  // Close on Escape; Save on Ctrl+S / Cmd+S
+  const flashBanner = (msg: string, ms = 2200) => {
+    setCopiedBanner(msg);
+    setTimeout(() => setCopiedBanner(null), ms);
+  };
+
+  const handleSaveClick = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
+    try {
+      await onSave(template.id, propsState);
+      flashBanner('Saved!');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -146,25 +162,14 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  const handleSaveClick = async () => {
-    if (isSaving) return;
-    setIsSaving(true);
-    try {
-      await onSave(template.id, propsState);
-      setCopiedBanner('Template saved!');
-      setTimeout(() => setCopiedBanner(null), 2200);
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
   const handleResetDefaults = async () => {
     const defaults = { ...template.defaultProps };
     setPropsState(defaults);
     if (savedProps) {
       await onSave(template.id, null);
-      setCopiedBanner('Reset to defaults');
-      setTimeout(() => setCopiedBanner(null), 2000);
+      flashBanner('Reset to defaults', 2000);
+    } else {
+      flashBanner('Reset to defaults', 1600);
     }
   };
 
@@ -182,7 +187,7 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
 
   const handleLoadMergedClean = () => {
     if (!mergedCleanAvailable) {
-      setVideoError('Local ./output/merged_clean.mp4 was not found. Use "Pick Local MP4…" or drag & drop a video file onto the preview.');
+      setVideoError('Local ./output/merged_clean.mp4 was not found. Choose a video file or drag and drop one onto the preview.');
       return;
     }
     if (isObjectUrl && videoUrl) {
@@ -206,11 +211,15 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
   const brandSwatches = useMemo(() => getThemeSwatches(brandTheme), [brandTheme]);
 
   const handleApplyBrandTheme = useCallback(() => {
-    const overrides = themeToPropOverrides(brandTheme);
+    const overrides: Record<string, unknown> = { ...themeToPropOverrides(brandTheme) };
+    if (applyLogoToTemplates && brandIdentity.logoUrl) {
+      const shape = template.schema.shape;
+      if ('logo_url' in shape) overrides.logo_url = brandIdentity.logoUrl;
+      if ('custom_icon_url' in shape) overrides.custom_icon_url = brandIdentity.logoUrl;
+    }
     setPropsState((prev) => ({ ...prev, ...overrides }));
-    setCopiedBanner(`Applied "${brandTheme.name}"`);
-    setTimeout(() => setCopiedBanner(null), 2000);
-  }, [brandTheme]);
+    flashBanner(`Applied "${brandTheme.name}"`, 2000);
+  }, [brandTheme, brandIdentity, applyLogoToTemplates, template.schema.shape]);
 
   const togglePlay = () => {
     const player = playerRef.current;
@@ -220,11 +229,11 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
   };
 
   const handleScrub = (nextFrame: number) => {
-    setCurrentFrame(nextFrame);
-    playerRef.current?.seekTo(nextFrame);
+    const clamped = Math.max(0, Math.min(durationInFrames - 1, nextFrame));
+    setCurrentFrame(clamped);
+    playerRef.current?.seekTo(clamped);
   };
 
-  // Ready-to-paste 2.0-topic-span cue entry
   const cueJson = useMemo(() => {
     const endTime = Number((startTimeSec + durationSec).toFixed(3));
     const lastWordTime = Number(Math.max(startTimeSec, endTime - exitBufferSec).toFixed(3));
@@ -327,8 +336,7 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
       }
 
       triggerBlobDownload(blob, downloadName);
-      setCopiedBanner(`Downloaded ${exportResolution} .${exportFormat}!`);
-      setTimeout(() => setCopiedBanner(null), 2600);
+      flashBanner(`Downloaded ${exportResolution} .${exportFormat}`, 2800);
     } catch (err: any) {
       setDownloadError(err?.message || 'Failed to render video.');
     } finally {
@@ -340,44 +348,85 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
   const copyText = async (label: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      setCopiedBanner(label);
-      setTimeout(() => setCopiedBanner(null), 2000);
+      flashBanner(label, 2000);
     } catch {
-      setCopiedBanner('Copy failed (clipboard blocked)');
-      setTimeout(() => setCopiedBanner(null), 2200);
+      flashBanner('Copy blocked by browser', 2200);
     }
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div
+      className="modal-backdrop"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Edit ${template.name}`}
+    >
       <div className="modal-shell" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <div>
-            <span className="modal-cat">{template.category}</span>
+        <header className="modal-header">
+          <div className="modal-title-group">
+            <div className="modal-cat-line">
+              <span>{template.category}</span>
+              <span aria-hidden="true">·</span>
+              <span>{durationSec.toFixed(1)}s</span>
+              {hasUnsavedChanges ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="modal-status-unsaved">Unsaved changes</span>
+                </>
+              ) : savedProps ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="modal-status-saved">Saved</span>
+                </>
+              ) : null}
+            </div>
             <h2>{template.name}</h2>
           </div>
+
           <div className="modal-header-actions">
-            {copiedBanner && <span className="copied-pill">{copiedBanner}</span>}
-            {hasUnsavedChanges && <span className="unsaved-pill">Unsaved changes</span>}
+            {copiedBanner && <span className="toast-inline">{copiedBanner}</span>}
             <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={handleResetDefaults}
+              title="Reset all properties to template defaults"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
               className="btn btn-primary"
               onClick={handleSaveClick}
               disabled={isSaving}
-              title="Save changes (Ctrl+S)"
+              title="Save template changes (Ctrl+S)"
             >
-              {isSaving ? 'Saving…' : 'Save Template'}
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M19 21H5C3.9 21 3 20.1 3 19V5C3 3.9 3.9 3 5 3H16L21 8V19C21 20.1 20.1 21 19 21Z"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinejoin="round"
+                />
+                <path d="M17 21V13H7V21M7 3V8H15" stroke="currentColor" strokeWidth="2" />
+              </svg>
+              {isSaving ? 'Saving…' : 'Save'}
             </button>
-            <button className="btn btn-secondary" onClick={handleResetDefaults}>
-              Reset Defaults
-            </button>
-            <button className="btn btn-close" onClick={onClose} aria-label="Close">
-              ✕
+            <button
+              type="button"
+              className="btn-close"
+              onClick={onClose}
+              aria-label="Close editor"
+              title="Close (Esc)"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M18 6L6 18M6 6L18 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              </svg>
             </button>
           </div>
-        </div>
+        </header>
 
         <div className="modal-grid">
-          {/* LEFT: Large Live Two-Layer Player + Playback + Video Overlay Controls */}
           <div className="inspector-left">
             <div
               className={`stage-frame ${isDragging ? 'dragging' : ''}`}
@@ -417,83 +466,149 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
                 controls={false}
                 style={{ width: '100%', height: '100%' }}
               />
-              {isDragging && <div className="drop-overlay">Drop local MP4/WebM to preview live overlay</div>}
+              {isDragging && (
+                <div className="drop-overlay">
+                  <span>Drop video file to preview live overlay</span>
+                </div>
+              )}
             </div>
 
-            {/* Playback & Frame Scrubber */}
-            <div className="playback-bar">
-              <button className="btn btn-primary" onClick={togglePlay}>
-                {isPlaying ? 'Pause' : 'Play'}
-              </button>
-              <button
-                className={`btn ${loop ? 'btn-active' : 'btn-secondary'}`}
-                onClick={() => setLoop((v) => !v)}
-              >
-                Loop: {loop ? 'On' : 'Off'}
-              </button>
-              <button
-                className={`btn ${muted ? 'btn-secondary' : 'btn-active'}`}
-                onClick={() => setMuted((v) => !v)}
-                disabled={bgMode !== 'video'}
-              >
-                {muted ? 'Audio: Muted' : 'Audio: On'}
-              </button>
-              <button
-                className={`btn ${showSafeZones ? 'btn-active' : 'btn-secondary'}`}
-                onClick={() => setShowSafeZones((v) => !v)}
-              >
-                Safe Zones: {showSafeZones ? 'On' : 'Off'}
-              </button>
-              <span className="frame-counter">
-                Frame {currentFrame}/{durationInFrames} · {fmtMMSS(startTimeSec + currentFrame / FPS)}
-              </span>
-            </div>
+            <div className="transport-card">
+              <div className="playback-bar">
+                <div className="transport-group">
+                  <button
+                    type="button"
+                    className="btn btn-primary transport-btn"
+                    onClick={togglePlay}
+                    aria-label={isPlaying ? 'Pause preview' : 'Play preview'}
+                  >
+                    {isPlaying ? (
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <rect x="6" y="5" width="4" height="14" rx="1" />
+                        <rect x="14" y="5" width="4" height="14" rx="1" />
+                      </svg>
+                    ) : (
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M8 5.5V18.5L18.5 12L8 5.5Z" />
+                      </svg>
+                    )}
+                    {isPlaying ? 'Pause' : 'Play'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary transport-btn btn-icon"
+                    onClick={() => handleScrub(0)}
+                    title="Restart"
+                    aria-label="Restart playback"
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M6 6V18M18 6L9 12L18 18V6Z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary transport-btn"
+                    onClick={() => handleScrub(currentFrame - 1)}
+                    title="Step back 1 frame"
+                  >
+                    −1f
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary transport-btn"
+                    onClick={() => handleScrub(currentFrame + 1)}
+                    title="Step forward 1 frame"
+                  >
+                    +1f
+                  </button>
+                </div>
 
-            <div className="scrubber-row">
-              <input
-                type="range"
-                min={0}
-                max={durationInFrames - 1}
-                step={1}
-                value={Math.min(currentFrame, durationInFrames - 1)}
-                onChange={(e) => handleScrub(parseInt(e.target.value, 10))}
-              />
-            </div>
-
-            {/* Background Mode Switcher + Local Video Picker (Collapsible Accordion) */}
-            <div className="eg-section" ref={bgAccordionRef}>
-              <button
-                type="button"
-                className="eg-section-header"
-                onClick={() => {
-                  const next = !bgAccordionOpen;
-                  setBgAccordionOpen(next);
-                  if (next) {
-                    requestAnimationFrame(() =>
-                      bgAccordionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-                    );
-                  }
-                }}
-                aria-expanded={bgAccordionOpen}
-              >
-                <span>
-                  Background Mode &amp; Live Video Overlay{' '}
-                  <span className="eg-header-meta">
-                    ({bgMode === 'video' ? videoLabel : bgMode} · {fmtMMSS(startTimeSec)})
+                <div className="transport-group">
+                  <button
+                    type="button"
+                    className={`btn transport-btn ${loop ? 'btn-active' : 'btn-secondary'}`}
+                    onClick={() => setLoop((v) => !v)}
+                    aria-pressed={loop}
+                  >
+                    Loop
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn transport-btn ${muted ? 'btn-secondary' : 'btn-active'}`}
+                    onClick={() => setMuted((v) => !v)}
+                    disabled={bgMode !== 'video'}
+                    aria-pressed={!muted}
+                  >
+                    {muted ? 'Muted' : 'Audio'}
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn transport-btn ${showSafeZones ? 'btn-active' : 'btn-secondary'}`}
+                    onClick={() => setShowSafeZones((v) => !v)}
+                    aria-pressed={showSafeZones}
+                  >
+                    Safe Zones
+                  </button>
+                  <span className="frame-counter">
+                    {currentFrame}/{durationInFrames} · {fmtMMSS(startTimeSec + currentFrame / FPS)}
                   </span>
+                </div>
+              </div>
+
+              <div className="scrubber-row">
+                <span className="scrubber-label">{fmtMMSS(startTimeSec)}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={durationInFrames - 1}
+                  step={1}
+                  value={Math.min(currentFrame, durationInFrames - 1)}
+                  onChange={(e) => handleScrub(parseInt(e.target.value, 10))}
+                  aria-label="Timeline scrubber"
+                />
+                <span className="scrubber-label">{fmtMMSS(startTimeSec + durationSec)}</span>
+              </div>
+            </div>
+
+            <div className="stage-tabs-card">
+              <div className="stage-tab-bar">
+                <div className="stage-tab-list" role="tablist" aria-label="Stage tools">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={stageTab === 'background'}
+                    className={`stage-tab ${stageTab === 'background' ? 'active' : ''}`}
+                    onClick={() => setStageTab('background')}
+                  >
+                    Background &amp; Video
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={stageTab === 'export'}
+                    className={`stage-tab ${stageTab === 'export' ? 'active' : ''}`}
+                    onClick={() => setStageTab('export')}
+                  >
+                    Export Video
+                  </button>
+                </div>
+                <span className="stage-tab-summary">
+                  {stageTab === 'background'
+                    ? `${bgMode === 'video' ? 'Live video' : bgMode}`
+                    : `${exportResolution} · .${exportFormat}`}
                 </span>
-                <span className="eg-chevron">{bgAccordionOpen ? '▾' : '▸'}</span>
-              </button>
-              {bgAccordionOpen && (
-                <div className="eg-section-body">
+              </div>
+
+              {stageTab === 'background' && (
+                <div className="stage-tab-body" role="tabpanel">
                   <div className="panel-row">
-                    <span className="panel-title">Background Mode</span>
+                    <span className="panel-title">Preview backdrop</span>
                     <div className="segmented">
                       {(
                         [
                           ['checkerboard', 'Alpha Grid'],
-                          ['dark', 'Dark #1B1E22'],
-                          ['light', 'Light #F4F5F2'],
+                          ['dark', 'Dark'],
+                          ['light', 'Light'],
                           ['video', 'Live Video'],
                         ] as Array<[BackgroundMode, string]>
                       ).map(([mode, label]) => (
@@ -512,15 +627,25 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="panel-row video-picker-row">
-                    <div>
-                      <span className="panel-title">Local Video Overlay</span>
-                      <div className="video-status">{videoLabel} (drag &amp; drop any MP4/WebM onto preview)</div>
+                  <div className="video-dropzone">
+                    <div className="video-dropzone-info">
+                      <div className="video-dropzone-icon" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                          <rect x="2" y="5" width="15" height="14" rx="2" stroke="currentColor" strokeWidth="2" />
+                          <path d="M17 10L22 7V17L17 14V10Z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+                        </svg>
+                      </div>
+                      <div>
+                        <div className="video-dropzone-name">{videoLabel}</div>
+                        <div className="video-status">
+                          Drag and drop any MP4, WebM, or MOV onto the preview above
+                        </div>
+                      </div>
                     </div>
                     <div className="video-actions">
                       {mergedCleanAvailable && (
                         <button type="button" className="btn btn-secondary" onClick={handleLoadMergedClean}>
-                          Load ./output/merged_clean.mp4
+                          Load Demo Video
                         </button>
                       )}
                       <button
@@ -528,7 +653,7 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
                         className="btn btn-secondary"
                         onClick={() => fileInputRef.current?.click()}
                       >
-                        Pick Local MP4…
+                        Choose Video…
                       </button>
                       <input
                         ref={fileInputRef}
@@ -546,17 +671,14 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
 
                   {videoError && <div className="download-error">{videoError}</div>}
 
-                  {/* Start Time Sync Bar */}
-                  <div className="panel-row start-time-row">
-                    <div className="prop-label-split" style={{ width: '100%' }}>
-                      <span className="panel-title">
-                        Video Start Time (<code>start_time</code> → <code>startFrom={Math.round(startTimeSec * FPS)}f</code>)
-                      </span>
+                  <div className="panel-col">
+                    <div className="prop-label-split">
+                      <span className="panel-title">Video Start Time</span>
                       <code>
                         {fmtMMSS(startTimeSec)} → {fmtMMSS(startTimeSec + durationSec)}
                       </code>
                     </div>
-                    <div className="prop-range-wrap" style={{ width: '100%' }}>
+                    <div className="prop-range-wrap">
                       <input
                         type="range"
                         min={0}
@@ -564,6 +686,7 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
                         step={0.1}
                         value={startTimeSec}
                         onChange={(e) => handlePropChange('start_time', parseFloat(e.target.value))}
+                        aria-label="Video start time"
                       />
                       <input
                         type="number"
@@ -580,37 +703,39 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
                   </div>
                 </div>
               )}
-            </div>
 
-            {/* Single-Template Multi-Resolution Download + Alpha Export CLI Command + Copy Cue JSON (Collapsible Accordion) */}
-            <div className="eg-section" ref={exportAccordionRef}>
-              <button
-                type="button"
-                className="eg-section-header"
-                onClick={() => {
-                  const next = !exportAccordionOpen;
-                  setExportAccordionOpen(next);
-                  if (next) {
-                    requestAnimationFrame(() =>
-                      exportAccordionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-                    );
-                  }
-                }}
-                aria-expanded={exportAccordionOpen}
-              >
-                <span>
-                  Export &amp; Download Video{' '}
-                  <span className="eg-header-meta">
-                    ({exportResolution} · .{exportFormat})
-                  </span>
-                </span>
-                <span className="eg-chevron">{exportAccordionOpen ? '▾' : '▸'}</span>
-              </button>
-              {exportAccordionOpen && (
-                <div className="eg-section-body">
-                  <div className="panel-row">
-                    <span className="panel-title">Resolution &amp; Format</span>
-                    <div className="video-actions">
+              {stageTab === 'export' && (
+                <div className="stage-tab-body" role="tabpanel">
+                  <div className="export-grid">
+                    <div className="panel-col">
+                      <span className="panel-title">Format</span>
+                      <div className="segmented">
+                        <button
+                          type="button"
+                          className={`seg-btn ${exportFormat === 'webm' ? 'active' : ''}`}
+                          onClick={() => setExportFormat('webm')}
+                        >
+                          WebM (Alpha)
+                        </button>
+                        <button
+                          type="button"
+                          className={`seg-btn ${exportFormat === 'mp4' ? 'active' : ''}`}
+                          onClick={() => setExportFormat('mp4')}
+                        >
+                          MP4 (H.264)
+                        </button>
+                        <button
+                          type="button"
+                          className={`seg-btn ${exportFormat === 'mov' ? 'active' : ''}`}
+                          onClick={() => setExportFormat('mov')}
+                        >
+                          ProRes .mov
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="panel-col">
+                      <span className="panel-title">Resolution</span>
                       <select
                         className="res-select"
                         value={exportResolution}
@@ -622,72 +747,100 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
                         <option value="1440p">1440p QHD (2560×1440)</option>
                         <option value="4k">4K UHD (3840×2160)</option>
                       </select>
-                      <div className="segmented">
-                        <button
-                          className={`seg-btn ${exportFormat === 'webm' ? 'active' : ''}`}
-                          onClick={() => setExportFormat('webm')}
-                        >
-                          VP9 .webm (Alpha)
-                        </button>
-                        <button
-                          className={`seg-btn ${exportFormat === 'mov' ? 'active' : ''}`}
-                          onClick={() => setExportFormat('mov')}
-                        >
-                          ProRes .mov (Alpha)
-                        </button>
-                        <button
-                          className={`seg-btn ${exportFormat === 'mp4' ? 'active' : ''}`}
-                          onClick={() => setExportFormat('mp4')}
-                        >
-                          H.264 .mp4
-                        </button>
+                    </div>
+                  </div>
+
+                  <div className="video-actions">
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={handleDownloadVideo}
+                      disabled={isDownloading}
+                    >
+                      {isDownloading
+                        ? renderProgress !== null
+                          ? `Rendering… ${renderProgress}%`
+                          : 'Rendering video…'
+                        : `Download ${exportResolution} .${exportFormat}`}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => copyText('Cue JSON copied!', cueJson)}
+                    >
+                      Copy Cue JSON
+                    </button>
+                  </div>
+
+                  {isDownloading && renderProgress !== null && (
+                    <div className="export-progress-wrap" aria-live="polite">
+                      <div className="export-progress-track">
+                        <div
+                          className="export-progress-bar"
+                          style={{ width: `${Math.min(100, Math.max(0, renderProgress))}%` }}
+                        />
                       </div>
-                    </div>
-                  </div>
-                  <div className="panel-row">
-                    <div className="video-actions">
-                      <button
-                        className="btn btn-primary"
-                        onClick={handleDownloadVideo}
-                        disabled={isDownloading}
-                      >
-                        {isDownloading
-                          ? renderProgress !== null
-                            ? `Rendering ${exportResolution} .${exportFormat}… ${renderProgress}%`
-                            : `Rendering ${exportResolution} .${exportFormat}…`
-                          : `Download Video (${exportResolution} .${exportFormat})`}
-                      </button>
-                      <button
-                        className="btn btn-secondary"
-                        onClick={() => copyText('CLI command copied!', renderCliCommand)}
-                      >
-                        Copy CLI
-                      </button>
-                      <button
-                        className="btn btn-secondary"
-                        onClick={() => copyText('Cue JSON copied!', cueJson)}
-                      >
-                        Copy Cue JSON
-                      </button>
-                    </div>
-                  </div>
-                  {!localRenderAvailable && (
-                    <div className="video-status">
-                      Browser export mode (works on Vercel/static hosting). Supports VP9 .webm (Alpha) and H.264 .mp4; use Copy CLI for ProRes .mov.
+                      <span className="video-status tabular-nums">
+                        Rendering frames in your browser… {renderProgress}%
+                      </span>
                     </div>
                   )}
+
+                  {!localRenderAvailable && (
+                    <div className="video-status">
+                      Renders directly in your browser (WebM with transparency and MP4). For ProRes .mov, copy the CLI command below.
+                    </div>
+                  )}
+
                   {downloadError && <div className="download-error">{downloadError}</div>}
-                  <pre className="cli-box">{renderCliCommand}</pre>
+
+                  <button
+                    type="button"
+                    className="export-dev-toggle"
+                    onClick={() => setShowDevTools((v) => !v)}
+                    aria-expanded={showDevTools}
+                  >
+                    <svg
+                      width="12"
+                      height="12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      aria-hidden="true"
+                      style={{
+                        transform: showDevTools ? 'rotate(90deg)' : 'rotate(0deg)',
+                        transition: 'transform 150ms ease',
+                      }}
+                    >
+                      <path d="M9 6L15 12L9 18" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    {showDevTools ? 'Hide CLI command' : 'Show CLI command for local rendering'}
+                  </button>
+
+                  {showDevTools && (
+                    <div className="panel-col">
+                      <div className="panel-row">
+                        <span className="panel-title">Remotion CLI Command</span>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          style={{ height: 30, fontSize: 12 }}
+                          onClick={() => copyText('CLI command copied!', renderCliCommand)}
+                        >
+                          Copy CLI
+                        </button>
+                      </div>
+                      <pre className="cli-box">{renderCliCommand}</pre>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
           </div>
 
-          {/* RIGHT: Auto-generated Zod Prop Controls */}
           <aside className="inspector-right">
             <div className="sidebar-header">
-              <h3>Live Prop Controls</h3>
-              <span>Zod-validated · 2.0-topic-span</span>
+              <h3>Customize Template</h3>
+              <span>Edit text, timing, colors, and layout</span>
             </div>
             <ZodPropControls
               schema={template.schema}

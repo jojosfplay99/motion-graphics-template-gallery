@@ -15,11 +15,11 @@ type SectionId = 'content' | 'motion' | 'typography' | 'line' | 'colors' | 'tran
 
 const SECTION_META: Array<{ id: SectionId; title: string }> = [
   { id: 'content', title: 'Content & Timing' },
-  { id: 'motion', title: 'Motion & Easing Curve' },
-  { id: 'typography', title: 'Text & Typography' },
-  { id: 'line', title: 'Line, Border & Shape' },
+  { id: 'motion', title: 'Motion & Easing' },
+  { id: 'typography', title: 'Typography' },
+  { id: 'line', title: 'Lines & Corners' },
   { id: 'colors', title: 'Colors & Surface' },
-  { id: 'transform', title: 'Align & Transform' },
+  { id: 'transform', title: 'Position & Size' },
 ];
 
 const KEY_TO_SECTION: Record<string, SectionId> = {
@@ -125,9 +125,7 @@ function prettyLabel(key: string, description?: string): string {
 }
 
 /**
- * Premiere Pro Essential Graphics-style inspector auto-generated from each template's Zod schema.
- * Organizes Content/Timing, Typography, Line/Border/Shape, Colors/Surface, and Transform into
- * collapsible sections with brand palette swatches and clamped 0.3-0.5s exit_buffer_sec.
+ * Single-open accordion inspector auto-generated from each template's Zod schema.
  */
 export const ZodPropControls: React.FC<ZodPropControlsProps> = ({
   schema,
@@ -140,7 +138,7 @@ export const ZodPropControls: React.FC<ZodPropControlsProps> = ({
   const activeSwatches = brandSwatches && brandSwatches.length > 0 ? brandSwatches : BRAND_SWATCHES;
   const [openSection, setOpenSection] = useState<SectionId | null>('content');
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const iconInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const shape = schema.shape;
   const grouped: Record<SectionId, Array<[string, z.ZodTypeAny]>> = {
@@ -153,7 +151,7 @@ export const ZodPropControls: React.FC<ZodPropControlsProps> = ({
   };
 
   for (const [key, rawField] of Object.entries(shape)) {
-    if (key === 'start_time') continue; // Controlled by dedicated Video Start Time bar
+    if (key === 'start_time') continue;
     if (key.startsWith('bezier_') && values.easing_curve !== 'custom_bezier') continue;
     const sec = KEY_TO_SECTION[key] ?? 'content';
     grouped[sec].push([key, rawField as z.ZodTypeAny]);
@@ -231,7 +229,7 @@ export const ZodPropControls: React.FC<ZodPropControlsProps> = ({
                     disabled={list.length <= 1}
                     title="Remove item"
                   >
-                    ✕
+                    Remove
                   </button>
                 </div>
                 <div className="checklist-item-times">
@@ -384,7 +382,7 @@ export const ZodPropControls: React.FC<ZodPropControlsProps> = ({
       );
     }
 
-    if (key === 'custom_icon_url') {
+    if (key === 'custom_icon_url' || key === 'logo_url') {
       const currentUrl = String(val ?? '');
       const handleIconFile = (file: File) => {
         if (!file.type.startsWith('image/')) {
@@ -392,7 +390,7 @@ export const ZodPropControls: React.FC<ZodPropControlsProps> = ({
           return;
         }
         if (file.size > 2 * 1024 * 1024) {
-          setUploadError('Icon file is too large (max 2 MB).');
+          setUploadError('Image file is too large (max 2 MB).');
           return;
         }
         setUploadError(null);
@@ -402,7 +400,7 @@ export const ZodPropControls: React.FC<ZodPropControlsProps> = ({
             onChange(key, reader.result);
           }
         };
-        reader.onerror = () => setUploadError('Could not read icon file.');
+        reader.onerror = () => setUploadError('Could not read image file.');
         reader.readAsDataURL(file);
       };
 
@@ -419,9 +417,10 @@ export const ZodPropControls: React.FC<ZodPropControlsProps> = ({
               <button
                 type="button"
                 className="btn btn-secondary"
-                onClick={() => iconInputRef.current?.click()}
+                style={{ height: 34, fontSize: 12 }}
+                onClick={() => fileInputRefs.current[key]?.click()}
               >
-                {currentUrl ? 'Replace Icon…' : 'Upload Icon…'}
+                {currentUrl ? 'Replace…' : 'Upload…'}
               </button>
               {currentUrl && (
                 <button
@@ -437,7 +436,9 @@ export const ZodPropControls: React.FC<ZodPropControlsProps> = ({
                 </button>
               )}
               <input
-                ref={iconInputRef}
+                ref={(el) => {
+                  fileInputRefs.current[key] = el;
+                }}
                 type="file"
                 accept="image/png,image/svg+xml,image/jpeg,image/webp"
                 style={{ display: 'none' }}
@@ -459,7 +460,7 @@ export const ZodPropControls: React.FC<ZodPropControlsProps> = ({
             }}
             placeholder={
               currentUrl.startsWith('data:')
-                ? 'Uploaded image active (Clear to use built-in icon)'
+                ? 'Uploaded image active (Clear to revert)'
                 : 'Or paste image URL (PNG/SVG/WebP)…'
             }
           />
@@ -486,15 +487,22 @@ export const ZodPropControls: React.FC<ZodPropControlsProps> = ({
         if (fields.length === 0) return null;
         const isOpen = openSection === sec.id;
         return (
-          <div key={sec.id} className="eg-section">
+          <div key={sec.id} className={`eg-section ${isOpen ? 'is-open' : ''}`}>
             <button
               type="button"
               className="eg-section-header"
               onClick={() => toggleSection(sec.id)}
               aria-expanded={isOpen}
             >
-              <span>{sec.title}</span>
-              <span className="eg-chevron">{isOpen ? '▾' : '▸'}</span>
+              <span className="eg-section-title-wrap">
+                <span>{sec.title}</span>
+                <span className="eg-field-count">{fields.length}</span>
+              </span>
+              <span className="eg-chevron" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+                  <path d="M9 6L15 12L9 18" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </span>
             </button>
             {isOpen && (
               <div className="eg-section-body">
