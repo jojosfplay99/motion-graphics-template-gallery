@@ -382,7 +382,7 @@ export const ZodPropControls: React.FC<ZodPropControlsProps> = ({
       );
     }
 
-    if (key === 'custom_icon_url' || key === 'logo_url') {
+    if (key === 'custom_icon_url' || key === 'logo_url' || key === 'cover_url') {
       const currentUrl = String(val ?? '');
       const handleIconFile = (file: File) => {
         if (!file.type.startsWith('image/')) {
