@@ -1,0 +1,5 @@
+node_modules/
+dist/
+saved-templates.json
+.DS_Store
+*.log

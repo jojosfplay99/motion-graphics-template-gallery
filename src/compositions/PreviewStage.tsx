@@ -1,0 +1,70 @@
+import React from 'react';
+import { AbsoluteFill, Video, useVideoConfig } from 'remotion';
+import { SafeZoneGuide } from '../components/SafeZoneGuide';
+import type { TemplateRegistryEntry } from '../templates/registry';
+
+export type BackgroundMode = 'checkerboard' | 'dark' | 'light' | 'video';
+
+export interface PreviewStageProps {
+  template: TemplateRegistryEntry;
+  templateProps: Record<string, unknown>;
+  bgMode: BackgroundMode;
+  videoUrl: string | null;
+  startTimeSec: number;
+  muted: boolean;
+  showSafeZones: boolean;
+}
+
+/**
+ * Two-Layer Live Preview Stage:
+ * - Bottom layer: checkerboard / solid #1B1E22 / solid #F4F5F2 / local <Video startFrom={...}/>
+ * - Top layer: active transparent <Template {...templateProps}/>
+ * - Optional SafeZoneGuide overlay
+ */
+export const PreviewStage: React.FC<PreviewStageProps> = ({
+  template,
+  templateProps,
+  bgMode,
+  videoUrl,
+  startTimeSec,
+  muted,
+  showSafeZones,
+}) => {
+  const { fps } = useVideoConfig();
+  const TemplateComponent = template.component;
+  const startFrom = Math.max(0, Math.round(startTimeSec * fps));
+
+  const bgStyle: React.CSSProperties =
+    bgMode === 'dark'
+      ? { backgroundColor: '#1B1E22' }
+      : bgMode === 'light'
+      ? { backgroundColor: '#F4F5F2' }
+      : bgMode === 'checkerboard'
+      ? {
+          backgroundColor: '#23262A',
+          backgroundImage:
+            'linear-gradient(45deg, #2D3035 25%, transparent 25%), linear-gradient(-45deg, #2D3035 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #2D3035 75%), linear-gradient(-45deg, transparent 75%, #2D3035 75%)',
+          backgroundSize: '28px 28px',
+          backgroundPosition: '0 0, 0 14px, 14px -14px, -14px 0',
+        }
+      : { backgroundColor: '#1B1E22' };
+
+  return (
+    <AbsoluteFill style={bgStyle}>
+      {bgMode === 'video' && videoUrl && (
+        <AbsoluteFill>
+          <Video
+            src={videoUrl}
+            startFrom={startFrom}
+            muted={muted}
+            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+          />
+        </AbsoluteFill>
+      )}
+      <AbsoluteFill style={{ backgroundColor: 'transparent' }}>
+        <TemplateComponent {...templateProps} />
+      </AbsoluteFill>
+      {showSafeZones && <SafeZoneGuide />}
+    </AbsoluteFill>
+  );
+};

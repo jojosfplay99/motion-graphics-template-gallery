@@ -1,0 +1,580 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Player, type PlayerRef } from '@remotion/player';
+import { PreviewStage, type BackgroundMode } from '../compositions/PreviewStage';
+import type { TemplateRegistryEntry } from '../templates/registry';
+import { ZodPropControls } from './ZodPropControls';
+
+interface InspectorModalProps {
+  template: TemplateRegistryEntry;
+  savedProps?: Record<string, unknown>;
+  onSave: (templateId: string, props: Record<string, unknown> | null) => Promise<void>;
+  onClose: () => void;
+}
+
+const FPS = 30;
+const MERGED_CLEAN_URL = '/__workflow/output/merged_clean.mp4';
+
+function fmtMMSS(sec: number): string {
+  const clamped = Math.max(0, sec);
+  const mm = Math.floor(clamped / 60);
+  const ss = (clamped - mm * 60).toFixed(2).padStart(5, '0');
+  return `${String(mm).padStart(2, '0')}:${ss}`;
+}
+
+export const InspectorModal: React.FC<InspectorModalProps> = ({
+  template,
+  savedProps,
+  onSave,
+  onClose,
+}) => {
+  const playerRef = useRef<PlayerRef>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const initialProps = useMemo(
+    () => (savedProps ? { ...template.defaultProps, ...savedProps } : { ...template.defaultProps }),
+    [template.defaultProps, savedProps]
+  );
+
+  const [propsState, setPropsState] = useState<Record<string, unknown>>(() => ({
+    ...initialProps,
+  }));
+  const [isSaving, setIsSaving] = useState(false);
+
+  const hasUnsavedChanges = useMemo(
+    () => JSON.stringify(propsState) !== JSON.stringify(initialProps),
+    [propsState, initialProps]
+  );
+  const [bgMode, setBgMode] = useState<BackgroundMode>('checkerboard');
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [videoLabel, setVideoLabel] = useState<string>('No video loaded');
+  const [isObjectUrl, setIsObjectUrl] = useState(false);
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [loop, setLoop] = useState(true);
+  const [muted, setMuted] = useState(false);
+  const [showSafeZones, setShowSafeZones] = useState(false);
+  const [currentFrame, setCurrentFrame] = useState(template.heroFrame);
+  const [exportFormat, setExportFormat] = useState<'webm' | 'mov' | 'mp4'>('webm');
+  const [exportResolution, setExportResolution] = useState<'720p' | '1080p' | '1440p' | '4k'>('1080p');
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [bgAccordionOpen, setBgAccordionOpen] = useState(false);
+  const [exportAccordionOpen, setExportAccordionOpen] = useState(false);
+  const [copiedBanner, setCopiedBanner] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const startTimeSec = Number(propsState.start_time ?? 0);
+  const durationSec = Math.max(1.5, Number(propsState.duration_sec ?? 5.0));
+  const exitBufferSec = Math.min(0.5, Math.max(0.3, Number(propsState.exit_buffer_sec ?? 0.4)));
+  const durationInFrames = Math.max(45, Math.round(durationSec * FPS));
+
+  // Revoke any object URL on video swap or modal close to prevent memory leaks (8 GB RAM safe)
+  useEffect(() => {
+    return () => {
+      if (isObjectUrl && videoUrl) {
+        URL.revokeObjectURL(videoUrl);
+      }
+    };
+  }, [isObjectUrl, videoUrl]);
+
+  // Sync frame readout & play/pause state from Player
+  useEffect(() => {
+    const player = playerRef.current;
+    if (!player) return;
+
+    const onFrame = (e: { detail: { frame: number } }) => setCurrentFrame(e.detail.frame);
+    const onPlay = () => setIsPlaying(true);
+    const onPause = () => setIsPlaying(false);
+    const onEnded = () => setIsPlaying(false);
+
+    player.addEventListener('frameupdate', onFrame);
+    player.addEventListener('play', onPlay);
+    player.addEventListener('pause', onPause);
+    player.addEventListener('ended', onEnded);
+    return () => {
+      player.removeEventListener('frameupdate', onFrame);
+      player.removeEventListener('play', onPlay);
+      player.removeEventListener('pause', onPause);
+      player.removeEventListener('ended', onEnded);
+    };
+  }, []);
+
+  // Close on Escape; Save on Ctrl+S / Cmd+S
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void handleSaveClick();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const handleSaveClick = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
+    try {
+      await onSave(template.id, propsState);
+      setCopiedBanner('Template saved!');
+      setTimeout(() => setCopiedBanner(null), 2200);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleResetDefaults = async () => {
+    const defaults = { ...template.defaultProps };
+    setPropsState(defaults);
+    if (savedProps) {
+      await onSave(template.id, null);
+      setCopiedBanner('Reset to defaults');
+      setTimeout(() => setCopiedBanner(null), 2000);
+    }
+  };
+
+  const handleLoadLocalFile = (file: File) => {
+    if (isObjectUrl && videoUrl) {
+      URL.revokeObjectURL(videoUrl);
+    }
+    const nextUrl = URL.createObjectURL(file);
+    setVideoUrl(nextUrl);
+    setIsObjectUrl(true);
+    setVideoLabel(file.name);
+    setBgMode('video');
+  };
+
+  const handleLoadMergedClean = () => {
+    if (isObjectUrl && videoUrl) {
+      URL.revokeObjectURL(videoUrl);
+    }
+    setVideoUrl(MERGED_CLEAN_URL);
+    setIsObjectUrl(false);
+    setVideoLabel('./output/merged_clean.mp4');
+    setBgMode('video');
+  };
+
+  const handlePropChange = (key: string, value: unknown) => {
+    setPropsState((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const togglePlay = () => {
+    const player = playerRef.current;
+    if (!player) return;
+    if (isPlaying) player.pause();
+    else player.play();
+  };
+
+  const handleScrub = (nextFrame: number) => {
+    setCurrentFrame(nextFrame);
+    playerRef.current?.seekTo(nextFrame);
+  };
+
+  // Ready-to-paste 2.0-topic-span cue entry
+  const cueJson = useMemo(() => {
+    const endTime = Number((startTimeSec + durationSec).toFixed(3));
+    const lastWordTime = Number(Math.max(startTimeSec, endTime - exitBufferSec).toFixed(3));
+    const ext = exportFormat === 'mov' ? 'mov' : 'webm';
+    const { topic_label, start_time, duration_sec, exit_reason, ...restProps } = propsState;
+    return JSON.stringify(
+      {
+        id: `${template.id}_custom`,
+        template: template.id,
+        topic_label: String(topic_label || template.name),
+        start_anchor_phrase: '<first spoken phrase>',
+        start_time: Number(startTimeSec.toFixed(3)),
+        end_anchor_phrase: '<final spoken phrase>',
+        last_word_time: lastWordTime,
+        exit_reason: String(exit_reason || 'topic_complete'),
+        end_time: endTime,
+        duration_sec: Number(durationSec.toFixed(3)),
+        asset_path: `./output/overlays/${template.id}_custom.${ext}`,
+        props: {
+          ...restProps,
+          exit_buffer_sec: exitBufferSec,
+        },
+      },
+      null,
+      2
+    );
+  }, [propsState, startTimeSec, durationSec, exitBufferSec, exportFormat, template]);
+
+  const renderCliCommand = useMemo(() => {
+    const scaleMap = { '720p': 1, '1080p': 1.5, '1440p': 2, '4k': 3 } as const;
+    const scale = scaleMap[exportResolution];
+    const propsInline = JSON.stringify(propsState).replace(/'/g, "\\'");
+    if (exportFormat === 'mov') {
+      return `npx remotion render src/compositions/RemotionRoot.tsx ${template.compositionId} ../output/overlays/${template.id}_${exportResolution}.mov --scale=${scale} --codec=prores --prores-profile=4444 --image-format=png --pixel-format=yuva444p10le --props='${propsInline}'`;
+    }
+    if (exportFormat === 'mp4') {
+      return `npx remotion render src/compositions/RemotionRoot.tsx ${template.compositionId} ../output/overlays/${template.id}_${exportResolution}.mp4 --scale=${scale} --codec=h264 --props='${propsInline}'`;
+    }
+    return `npx remotion render src/compositions/RemotionRoot.tsx ${template.compositionId} ../output/overlays/${template.id}_${exportResolution}.webm --scale=${scale} --codec=vp9 --image-format=png --pixel-format=yuva420p --props='${propsInline}'`;
+  }, [propsState, exportFormat, exportResolution, template]);
+
+  const handleDownloadVideo = async () => {
+    if (isDownloading) return;
+    setIsDownloading(true);
+    setDownloadError(null);
+    try {
+      const resp = await fetch('/__render', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          compositionId: template.compositionId,
+          templateId: template.id,
+          props: propsState,
+          resolution: exportResolution,
+          format: exportFormat,
+        }),
+      });
+      if (!resp.ok) {
+        const errData = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
+        throw new Error(errData.error || `Render failed (HTTP ${resp.status})`);
+      }
+      const blob = await resp.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = `${template.id}_${exportResolution}.${exportFormat}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(blobUrl);
+      setCopiedBanner(`Downloaded ${exportResolution} .${exportFormat}!`);
+      setTimeout(() => setCopiedBanner(null), 2600);
+    } catch (err: any) {
+      setDownloadError(err?.message || 'Failed to render video.');
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
+  const copyText = async (label: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedBanner(label);
+      setTimeout(() => setCopiedBanner(null), 2000);
+    } catch {
+      setCopiedBanner('Copy failed (clipboard blocked)');
+      setTimeout(() => setCopiedBanner(null), 2200);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-shell" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <div>
+            <span className="modal-cat">{template.category}</span>
+            <h2>{template.name}</h2>
+          </div>
+          <div className="modal-header-actions">
+            {copiedBanner && <span className="copied-pill">{copiedBanner}</span>}
+            {hasUnsavedChanges && <span className="unsaved-pill">Unsaved changes</span>}
+            <button
+              className="btn btn-primary"
+              onClick={handleSaveClick}
+              disabled={isSaving}
+              title="Save changes (Ctrl+S)"
+            >
+              {isSaving ? 'Saving…' : 'Save Template'}
+            </button>
+            <button className="btn btn-secondary" onClick={handleResetDefaults}>
+              Reset Defaults
+            </button>
+            <button className="btn btn-close" onClick={onClose} aria-label="Close">
+              ✕
+            </button>
+          </div>
+        </div>
+
+        <div className="modal-grid">
+          {/* LEFT: Large Live Two-Layer Player + Playback + Video Overlay Controls */}
+          <div className="inspector-left">
+            <div
+              className={`stage-frame ${isDragging ? 'dragging' : ''}`}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsDragging(false);
+                const file = e.dataTransfer.files?.[0];
+                if (file && file.type.startsWith('video/')) {
+                  handleLoadLocalFile(file);
+                }
+              }}
+            >
+              <Player
+                ref={playerRef}
+                component={PreviewStage}
+                inputProps={{
+                  template,
+                  templateProps: propsState,
+                  bgMode,
+                  videoUrl,
+                  startTimeSec,
+                  muted,
+                  showSafeZones,
+                }}
+                durationInFrames={durationInFrames}
+                compositionWidth={1280}
+                compositionHeight={720}
+                fps={FPS}
+                initialFrame={Math.min(durationInFrames - 1, template.heroFrame)}
+                loop={loop}
+                controls={false}
+                style={{ width: '100%', height: '100%' }}
+              />
+              {isDragging && <div className="drop-overlay">Drop local MP4/WebM to preview live overlay</div>}
+            </div>
+
+            {/* Playback & Frame Scrubber */}
+            <div className="playback-bar">
+              <button className="btn btn-primary" onClick={togglePlay}>
+                {isPlaying ? 'Pause' : 'Play'}
+              </button>
+              <button
+                className={`btn ${loop ? 'btn-active' : 'btn-secondary'}`}
+                onClick={() => setLoop((v) => !v)}
+              >
+                Loop: {loop ? 'On' : 'Off'}
+              </button>
+              <button
+                className={`btn ${muted ? 'btn-secondary' : 'btn-active'}`}
+                onClick={() => setMuted((v) => !v)}
+                disabled={bgMode !== 'video'}
+              >
+                {muted ? 'Audio: Muted' : 'Audio: On'}
+              </button>
+              <button
+                className={`btn ${showSafeZones ? 'btn-active' : 'btn-secondary'}`}
+                onClick={() => setShowSafeZones((v) => !v)}
+              >
+                Safe Zones: {showSafeZones ? 'On' : 'Off'}
+              </button>
+              <span className="frame-counter">
+                Frame {currentFrame}/{durationInFrames} · {fmtMMSS(startTimeSec + currentFrame / FPS)}
+              </span>
+            </div>
+
+            <div className="scrubber-row">
+              <input
+                type="range"
+                min={0}
+                max={durationInFrames - 1}
+                step={1}
+                value={Math.min(currentFrame, durationInFrames - 1)}
+                onChange={(e) => handleScrub(parseInt(e.target.value, 10))}
+              />
+            </div>
+
+            {/* Background Mode Switcher + Local Video Picker (Collapsible Accordion) */}
+            <div className="eg-section">
+              <button
+                type="button"
+                className="eg-section-header"
+                onClick={() => setBgAccordionOpen((v) => !v)}
+                aria-expanded={bgAccordionOpen}
+              >
+                <span>
+                  Background Mode &amp; Live Video Overlay{' '}
+                  <span className="eg-header-meta">
+                    ({bgMode === 'video' ? videoLabel : bgMode} · {fmtMMSS(startTimeSec)})
+                  </span>
+                </span>
+                <span className="eg-chevron">{bgAccordionOpen ? '▾' : '▸'}</span>
+              </button>
+              {bgAccordionOpen && (
+                <div className="eg-section-body">
+                  <div className="panel-row">
+                    <span className="panel-title">Background Mode</span>
+                    <div className="segmented">
+                      {(
+                        [
+                          ['checkerboard', 'Alpha Grid'],
+                          ['dark', 'Dark #1B1E22'],
+                          ['light', 'Light #F4F5F2'],
+                          ['video', 'Live Video'],
+                        ] as Array<[BackgroundMode, string]>
+                      ).map(([mode, label]) => (
+                        <button
+                          key={mode}
+                          className={`seg-btn ${bgMode === mode ? 'active' : ''}`}
+                          onClick={() => setBgMode(mode)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="panel-row video-picker-row">
+                    <div>
+                      <span className="panel-title">Local Video Overlay</span>
+                      <div className="video-status">{videoLabel} (drag &amp; drop any MP4 onto preview)</div>
+                    </div>
+                    <div className="video-actions">
+                      <button className="btn btn-secondary" onClick={handleLoadMergedClean}>
+                        Load ./output/merged_clean.mp4
+                      </button>
+                      <button className="btn btn-secondary" onClick={() => fileInputRef.current?.click()}>
+                        Pick Local MP4…
+                      </button>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="video/mp4,video/webm,video/quicktime"
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleLoadLocalFile(f);
+                          e.target.value = '';
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Start Time Sync Bar */}
+                  <div className="panel-row start-time-row">
+                    <div className="prop-label-split" style={{ width: '100%' }}>
+                      <span className="panel-title">
+                        Video Start Time (<code>start_time</code> → <code>startFrom={Math.round(startTimeSec * FPS)}f</code>)
+                      </span>
+                      <code>
+                        {fmtMMSS(startTimeSec)} → {fmtMMSS(startTimeSec + durationSec)}
+                      </code>
+                    </div>
+                    <div className="prop-range-wrap" style={{ width: '100%' }}>
+                      <input
+                        type="range"
+                        min={0}
+                        max={420}
+                        step={0.1}
+                        value={startTimeSec}
+                        onChange={(e) => handlePropChange('start_time', parseFloat(e.target.value))}
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        max={3600}
+                        step={0.1}
+                        value={startTimeSec}
+                        onChange={(e) => {
+                          const v = parseFloat(e.target.value);
+                          if (!Number.isNaN(v)) handlePropChange('start_time', Math.max(0, v));
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Single-Template Multi-Resolution Download + Alpha Export CLI Command + Copy Cue JSON (Collapsible Accordion) */}
+            <div className="eg-section">
+              <button
+                type="button"
+                className="eg-section-header"
+                onClick={() => setExportAccordionOpen((v) => !v)}
+                aria-expanded={exportAccordionOpen}
+              >
+                <span>
+                  Export &amp; Download Video{' '}
+                  <span className="eg-header-meta">
+                    ({exportResolution} · .{exportFormat})
+                  </span>
+                </span>
+                <span className="eg-chevron">{exportAccordionOpen ? '▾' : '▸'}</span>
+              </button>
+              {exportAccordionOpen && (
+                <div className="eg-section-body">
+                  <div className="panel-row">
+                    <span className="panel-title">Resolution &amp; Format</span>
+                    <div className="video-actions">
+                      <select
+                        className="res-select"
+                        value={exportResolution}
+                        onChange={(e) => setExportResolution(e.target.value as '720p' | '1080p' | '1440p' | '4k')}
+                        aria-label="Export Resolution"
+                      >
+                        <option value="720p">720p HD (1280×720)</option>
+                        <option value="1080p">1080p FHD (1920×1080)</option>
+                        <option value="1440p">1440p QHD (2560×1440)</option>
+                        <option value="4k">4K UHD (3840×2160)</option>
+                      </select>
+                      <div className="segmented">
+                        <button
+                          className={`seg-btn ${exportFormat === 'webm' ? 'active' : ''}`}
+                          onClick={() => setExportFormat('webm')}
+                        >
+                          VP9 .webm (Alpha)
+                        </button>
+                        <button
+                          className={`seg-btn ${exportFormat === 'mov' ? 'active' : ''}`}
+                          onClick={() => setExportFormat('mov')}
+                        >
+                          ProRes .mov (Alpha)
+                        </button>
+                        <button
+                          className={`seg-btn ${exportFormat === 'mp4' ? 'active' : ''}`}
+                          onClick={() => setExportFormat('mp4')}
+                        >
+                          H.264 .mp4
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="panel-row">
+                    <div className="video-actions">
+                      <button
+                        className="btn btn-primary"
+                        onClick={handleDownloadVideo}
+                        disabled={isDownloading}
+                      >
+                        {isDownloading
+                          ? `Rendering ${exportResolution} .${exportFormat}…`
+                          : `Download Video (${exportResolution} .${exportFormat})`}
+                      </button>
+                      <button
+                        className="btn btn-secondary"
+                        onClick={() => copyText('CLI command copied!', renderCliCommand)}
+                      >
+                        Copy CLI
+                      </button>
+                      <button
+                        className="btn btn-secondary"
+                        onClick={() => copyText('Cue JSON copied!', cueJson)}
+                      >
+                        Copy Cue JSON
+                      </button>
+                    </div>
+                  </div>
+                  {downloadError && <div className="download-error">{downloadError}</div>}
+                  <pre className="cli-box">{renderCliCommand}</pre>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* RIGHT: Auto-generated Zod Prop Controls */}
+          <aside className="inspector-right">
+            <div className="sidebar-header">
+              <h3>Live Prop Controls</h3>
+              <span>Zod-validated · 2.0-topic-span</span>
+            </div>
+            <ZodPropControls
+              schema={template.schema}
+              values={propsState}
+              onChange={handlePropChange}
+            />
+          </aside>
+        </div>
+      </div>
+    </div>
+  );
+};
