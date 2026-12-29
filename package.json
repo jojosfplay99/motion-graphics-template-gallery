@@ -10,6 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@remotion/media": "4.0.552",
     "@remotion/player": "^4.0.240",
     "@remotion/web-renderer": "4.0.552",
     "react": "^18.3.1",

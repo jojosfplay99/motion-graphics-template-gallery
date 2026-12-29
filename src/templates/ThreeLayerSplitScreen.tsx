@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { AbsoluteFill, Img, Video, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Img, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
+import { Video } from '@remotion/media';
 import { z } from 'zod';
 import {
   TopicSpanBaseSchema,
@@ -295,11 +296,15 @@ export const ThreeLayerSplitScreen: React.FC<ThreeLayerSplitScreenProps> = (prop
       return (
         <Video
           src={vidUrl}
-          startFrom={startFrom}
+          trimBefore={startFrom}
           muted={muteVideos}
           loop
-          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-          onError={onVidErr}
+          objectFit="cover"
+          style={{ width: '100%', height: '100%', display: 'block' }}
+          onError={() => {
+            onVidErr();
+            return 'fail';
+          }}
         />
       );
     }

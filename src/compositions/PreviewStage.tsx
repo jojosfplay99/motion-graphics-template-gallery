@@ -1,5 +1,6 @@
 import React from 'react';
-import { AbsoluteFill, Video, useVideoConfig } from 'remotion';
+import { AbsoluteFill, useVideoConfig } from 'remotion';
+import { Video } from '@remotion/media';
 import { SafeZoneGuide } from '../components/SafeZoneGuide';
 import type { TemplateRegistryEntry } from '../templates/registry';
 
@@ -63,12 +64,14 @@ export const PreviewStage: React.FC<PreviewStageProps> = ({
         <AbsoluteFill>
           <Video
             src={videoUrl}
-            startFrom={startFrom}
+            trimBefore={startFrom}
             muted={muted}
-            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            objectFit="cover"
+            style={{ width: '100%', height: '100%' }}
             onError={() => {
               setVideoFailed(true);
               onVideoError?.('Could not load video overlay. Pick a local MP4/WebM file or drag & drop one onto the preview.');
+              return 'fail';
             }}
           />
         </AbsoluteFill>
