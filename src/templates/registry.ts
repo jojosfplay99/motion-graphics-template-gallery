@@ -138,6 +138,9 @@ export const TEMPLATE_REGISTRY: TemplateRegistryEntry<any>[] = [
       index_number: '01',
       headline: 'THE WEATHER WHIPLASH BREAKS YOU IN FAST',
       icon: 'weather',
+      custom_icon_url: '',
+      outer_border_radius: 0,
+      pill_border_radius: 30,
     },
   },
   {

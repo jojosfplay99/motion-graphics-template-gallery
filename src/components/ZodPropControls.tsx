@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { z } from 'zod';
 import { BRAND_SWATCHES } from '../types/cueSchema';
 
@@ -6,17 +6,20 @@ interface ZodPropControlsProps {
   schema: z.ZodObject<z.ZodRawShape>;
   values: Record<string, unknown>;
   onChange: (key: string, value: unknown) => void;
+  brandSwatches?: ReadonlyArray<{ label: string; hex: string }>;
+  brandThemeName?: string;
+  onApplyBrandTheme?: () => void;
 }
 
 type SectionId = 'content' | 'motion' | 'typography' | 'line' | 'colors' | 'transform';
 
-const SECTION_META: Array<{ id: SectionId; title: string; defaultOpen: boolean }> = [
-  { id: 'content', title: 'Content & Timing', defaultOpen: true },
-  { id: 'motion', title: 'Motion & Easing Curve', defaultOpen: true },
-  { id: 'typography', title: 'Text & Typography', defaultOpen: true },
-  { id: 'line', title: 'Line, Border & Shape', defaultOpen: false },
-  { id: 'colors', title: 'Colors & Surface', defaultOpen: false },
-  { id: 'transform', title: 'Align & Transform', defaultOpen: false },
+const SECTION_META: Array<{ id: SectionId; title: string }> = [
+  { id: 'content', title: 'Content & Timing' },
+  { id: 'motion', title: 'Motion & Easing Curve' },
+  { id: 'typography', title: 'Text & Typography' },
+  { id: 'line', title: 'Line, Border & Shape' },
+  { id: 'colors', title: 'Colors & Surface' },
+  { id: 'transform', title: 'Align & Transform' },
 ];
 
 const KEY_TO_SECTION: Record<string, SectionId> = {
@@ -45,6 +48,8 @@ const KEY_TO_SECTION: Record<string, SectionId> = {
   line_color: 'line',
   border_width: 'line',
   border_radius: 'line',
+  outer_border_radius: 'line',
+  pill_border_radius: 'line',
 
   accent_color: 'colors',
   surface_color: 'colors',
@@ -79,6 +84,8 @@ const NUMBER_RANGES: Record<string, { min: number; max: number; step: number; un
   line_thickness: { min: 0, max: 16, step: 1, unit: 'px' },
   border_width: { min: 0, max: 10, step: 0.5, unit: 'px' },
   border_radius: { min: 0, max: 48, step: 1, unit: 'px' },
+  outer_border_radius: { min: 0, max: 80, step: 1, unit: 'px' },
+  pill_border_radius: { min: 0, max: 50, step: 1, unit: 'px' },
   pos_x: { min: -400, max: 400, step: 2, unit: 'px' },
   pos_y: { min: -300, max: 300, step: 2, unit: 'px' },
   headline_x: { min: -300, max: 300, step: 2, unit: 'px' },
@@ -126,15 +133,14 @@ export const ZodPropControls: React.FC<ZodPropControlsProps> = ({
   schema,
   values,
   onChange,
+  brandSwatches,
+  brandThemeName,
+  onApplyBrandTheme,
 }) => {
-  const [openSections, setOpenSections] = useState<Record<SectionId, boolean>>({
-    content: true,
-    motion: true,
-    typography: true,
-    line: false,
-    colors: false,
-    transform: false,
-  });
+  const activeSwatches = brandSwatches && brandSwatches.length > 0 ? brandSwatches : BRAND_SWATCHES;
+  const [openSection, setOpenSection] = useState<SectionId | null>('content');
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const iconInputRef = useRef<HTMLInputElement>(null);
 
   const shape = schema.shape;
   const grouped: Record<SectionId, Array<[string, z.ZodTypeAny]>> = {
@@ -154,7 +160,7 @@ export const ZodPropControls: React.FC<ZodPropControlsProps> = ({
   }
 
   const toggleSection = (id: SectionId) => {
-    setOpenSections((prev) => ({ ...prev, [id]: !prev[id] }));
+    setOpenSection((prev) => (prev === id ? null : id));
   };
 
   const renderField = (key: string, field: z.ZodTypeAny) => {
@@ -363,17 +369,100 @@ export const ZodPropControls: React.FC<ZodPropControlsProps> = ({
             />
           </div>
           <div className="swatch-row">
-            {BRAND_SWATCHES.map((sw) => (
+            {activeSwatches.map((sw) => (
               <button
                 key={sw.hex}
                 type="button"
-                className={`swatch-btn ${hex.toUpperCase() === sw.hex ? 'active' : ''}`}
+                className={`swatch-btn ${hex.toUpperCase() === sw.hex.toUpperCase() ? 'active' : ''}`}
                 style={{ backgroundColor: sw.hex }}
                 title={`${sw.label} (${sw.hex})`}
                 onClick={() => onChange(key, sw.hex)}
               />
             ))}
           </div>
+        </div>
+      );
+    }
+
+    if (key === 'custom_icon_url') {
+      const currentUrl = String(val ?? '');
+      const handleIconFile = (file: File) => {
+        if (!file.type.startsWith('image/')) {
+          setUploadError('Please upload a PNG, SVG, JPG, or WebP image.');
+          return;
+        }
+        if (file.size > 2 * 1024 * 1024) {
+          setUploadError('Icon file is too large (max 2 MB).');
+          return;
+        }
+        setUploadError(null);
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') {
+            onChange(key, reader.result);
+          }
+        };
+        reader.onerror = () => setUploadError('Could not read icon file.');
+        reader.readAsDataURL(file);
+      };
+
+      return (
+        <div key={key} className="prop-row">
+          <span>{label}</span>
+          <div className="icon-upload-box">
+            {currentUrl ? (
+              <img src={currentUrl} alt="Custom icon preview" className="icon-upload-thumb" />
+            ) : (
+              <div className="icon-upload-thumb icon-upload-empty">SVG</div>
+            )}
+            <div className="icon-upload-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => iconInputRef.current?.click()}
+              >
+                {currentUrl ? 'Replace Icon…' : 'Upload Icon…'}
+              </button>
+              {currentUrl && (
+                <button
+                  type="button"
+                  className="btn-mini-del"
+                  onClick={() => {
+                    setUploadError(null);
+                    onChange(key, '');
+                  }}
+                  title="Revert to built-in icon"
+                >
+                  Clear
+                </button>
+              )}
+              <input
+                ref={iconInputRef}
+                type="file"
+                accept="image/png,image/svg+xml,image/jpeg,image/webp"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) handleIconFile(file);
+                  e.target.value = '';
+                }}
+              />
+            </div>
+          </div>
+          {uploadError && <div className="download-error">{uploadError}</div>}
+          <input
+            type="text"
+            value={currentUrl.startsWith('data:') ? '' : currentUrl}
+            onChange={(e) => {
+              setUploadError(null);
+              onChange(key, e.target.value);
+            }}
+            placeholder={
+              currentUrl.startsWith('data:')
+                ? 'Uploaded image active (Clear to use built-in icon)'
+                : 'Or paste image URL (PNG/SVG/WebP)…'
+            }
+          />
         </div>
       );
     }
@@ -395,7 +484,7 @@ export const ZodPropControls: React.FC<ZodPropControlsProps> = ({
       {SECTION_META.map((sec) => {
         const fields = grouped[sec.id];
         if (fields.length === 0) return null;
-        const isOpen = openSections[sec.id];
+        const isOpen = openSection === sec.id;
         return (
           <div key={sec.id} className="eg-section">
             <button
@@ -409,6 +498,15 @@ export const ZodPropControls: React.FC<ZodPropControlsProps> = ({
             </button>
             {isOpen && (
               <div className="eg-section-body">
+                {sec.id === 'colors' && onApplyBrandTheme && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-apply-theme"
+                    onClick={onApplyBrandTheme}
+                  >
+                    Apply Brand Theme{brandThemeName ? ` (${brandThemeName})` : ''}
+                  </button>
+                )}
                 {fields.map(([k, f]) => renderField(k, f))}
               </div>
             )}

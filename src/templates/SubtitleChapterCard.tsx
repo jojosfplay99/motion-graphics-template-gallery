@@ -1,5 +1,5 @@
-import React from 'react';
-import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
+import React, { useEffect, useState } from 'react';
+import { AbsoluteFill, Img, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
 import { z } from 'zod';
 import {
   BRAND_PALETTE,
@@ -18,6 +18,9 @@ export const SubtitleChapterCardSchema = TopicSpanBaseSchema.extend({
   index_number: z.string().default('01').describe('Chapter Number'),
   headline: z.string().default('THE WEATHER WHIPLASH BREAKS YOU IN FAST').describe('Chapter Headline'),
   icon: z.enum(['weather', 'insurance', 'commute', 'scenery', 'suburb']).default('weather').describe('Icon'),
+  custom_icon_url: z.string().default('').describe('Custom Icon Upload'),
+  outer_border_radius: z.number().min(0).max(80).default(0).describe('Corner Radius (Outer Frame)'),
+  pill_border_radius: z.number().min(0).max(50).default(30).describe('Corner Radius (Pill)'),
 });
 
 export type SubtitleChapterCardProps = z.infer<typeof SubtitleChapterCardSchema>;
@@ -55,6 +58,11 @@ const ICON_PATHS: Record<SubtitleChapterCardProps['icon'], string> = {
 };
 
 export const SubtitleChapterCard: React.FC<SubtitleChapterCardProps> = (props) => {
+  const [customIconError, setCustomIconError] = useState(false);
+  useEffect(() => {
+    setCustomIconError(false);
+  }, [props.custom_icon_url]);
+
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const { totalFrames, exitStartFrame, isLongSpan } = computeFrameTiming(
@@ -76,6 +84,8 @@ export const SubtitleChapterCard: React.FC<SubtitleChapterCardProps> = (props) =
   const lineThickness = props.line_thickness ?? 4;
   const borderWidth = props.border_width ?? 2;
   const borderRadius = props.border_radius ?? 18;
+  const outerBorderRadius = props.outer_border_radius ?? 0;
+  const pillBorderRadius = props.pill_border_radius ?? 30;
   const posX = props.pos_x ?? 0;
   const posY = props.pos_y ?? 0;
   const userScale = props.scale ?? 1;
@@ -136,12 +146,17 @@ export const SubtitleChapterCard: React.FC<SubtitleChapterCardProps> = (props) =
           position: 'absolute',
           inset: 0,
           backgroundColor: p.bg,
+          borderRadius: outerBorderRadius,
+          overflow: 'hidden',
           display: 'flex',
           justifyContent: 'center',
           alignItems: 'center',
           padding: '48px 64px 72px',
           opacity: inProgress,
-          clipPath: `inset(0 ${exitProgress * 100}% 0 0)`,
+          clipPath:
+            outerBorderRadius > 0
+              ? `inset(0 ${exitProgress * 100}% 0 0 round ${outerBorderRadius}px)`
+              : `inset(0 ${exitProgress * 100}% 0 0)`,
         }}
       >
         <div
@@ -177,15 +192,23 @@ export const SubtitleChapterCard: React.FC<SubtitleChapterCardProps> = (props) =
               transform: `scale(${iconPulse})`,
             }}
           >
-            <svg width={38} height={38} viewBox="0 0 24 24" fill="none">
-              <path
-                d={ICON_PATHS[props.icon]}
-                stroke={props.polarity === 'off_white_clean' ? BRAND_PALETTE.limeDark : strokeAccent}
-                strokeWidth={2.2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
+            {props.custom_icon_url && !customIconError ? (
+              <Img
+                src={props.custom_icon_url}
+                style={{ width: 46, height: 46, objectFit: 'contain' }}
+                onError={() => setCustomIconError(true)}
               />
-            </svg>
+            ) : (
+              <svg width={38} height={38} viewBox="0 0 24 24" fill="none">
+                <path
+                  d={ICON_PATHS[props.icon]}
+                  stroke={props.polarity === 'off_white_clean' ? BRAND_PALETTE.limeDark : strokeAccent}
+                  strokeWidth={2.2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            )}
           </div>
 
           <div
@@ -204,7 +227,7 @@ export const SubtitleChapterCard: React.FC<SubtitleChapterCardProps> = (props) =
                 fontWeight: 800,
                 letterSpacing: '0.14em',
                 padding: '7px 22px',
-                borderRadius: 999,
+                borderRadius: pillBorderRadius,
                 textTransform: 'uppercase',
               }}
             >

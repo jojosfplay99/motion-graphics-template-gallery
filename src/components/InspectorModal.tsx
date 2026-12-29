@@ -4,10 +4,16 @@ import { PreviewStage, type BackgroundMode } from '../compositions/PreviewStage'
 import type { TemplateRegistryEntry } from '../templates/registry';
 import { ZodPropControls } from './ZodPropControls';
 import { renderTemplateInBrowser } from '../utils/clientRender';
+import {
+  getThemeSwatches,
+  themeToPropOverrides,
+  type BrandTheme,
+} from '../types/brandTheme';
 
 interface InspectorModalProps {
   template: TemplateRegistryEntry;
   savedProps?: Record<string, unknown>;
+  brandTheme: BrandTheme;
   onSave: (templateId: string, props: Record<string, unknown> | null) => Promise<void>;
   onClose: () => void;
 }
@@ -25,6 +31,7 @@ function fmtMMSS(sec: number): string {
 export const InspectorModal: React.FC<InspectorModalProps> = ({
   template,
   savedProps,
+  brandTheme,
   onSave,
   onClose,
 }) => {
@@ -195,6 +202,15 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
   const handlePropChange = (key: string, value: unknown) => {
     setPropsState((prev) => ({ ...prev, [key]: value }));
   };
+
+  const brandSwatches = useMemo(() => getThemeSwatches(brandTheme), [brandTheme]);
+
+  const handleApplyBrandTheme = useCallback(() => {
+    const overrides = themeToPropOverrides(brandTheme);
+    setPropsState((prev) => ({ ...prev, ...overrides }));
+    setCopiedBanner(`Applied "${brandTheme.name}"`);
+    setTimeout(() => setCopiedBanner(null), 2000);
+  }, [brandTheme]);
 
   const togglePlay = () => {
     const player = playerRef.current;
@@ -677,6 +693,9 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
               schema={template.schema}
               values={propsState}
               onChange={handlePropChange}
+              brandSwatches={brandSwatches}
+              brandThemeName={brandTheme.name}
+              onApplyBrandTheme={handleApplyBrandTheme}
             />
           </aside>
         </div>

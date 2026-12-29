@@ -5,6 +5,7 @@ import type { TemplateRegistryEntry } from '../templates/registry';
 interface GalleryCardProps {
   template: TemplateRegistryEntry;
   savedProps?: Record<string, unknown>;
+  brandOverrides?: Record<string, string>;
   onSelect: (template: TemplateRegistryEntry) => void;
 }
 
@@ -16,13 +17,22 @@ const FPS = 30;
  * - Uses IntersectionObserver to mount <Player/> only when near the viewport
  * - Paused on a single representative heroFrame; plays only on hover
  */
-export const GalleryCard: React.FC<GalleryCardProps> = ({ template, savedProps, onSelect }) => {
+export const GalleryCard: React.FC<GalleryCardProps> = ({
+  template,
+  savedProps,
+  brandOverrides,
+  onSelect,
+}) => {
   const cardRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<PlayerRef>(null);
   const [hovered, setHovered] = useState(false);
   const [isVisible, setIsVisible] = useState(false);
 
-  const activeProps = savedProps ? { ...template.defaultProps, ...savedProps } : template.defaultProps;
+  const activeProps = savedProps
+    ? { ...template.defaultProps, ...savedProps }
+    : brandOverrides
+    ? { ...template.defaultProps, ...brandOverrides }
+    : template.defaultProps;
   const durationSec = Number(activeProps.duration_sec || 5);
   const durationInFrames = Math.max(45, Math.round(durationSec * FPS));
   const heroFrame = Math.min(durationInFrames - 1, template.heroFrame);
