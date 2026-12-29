@@ -26,6 +26,8 @@ export type SavedTemplatesMap = Record<
 export const App: React.FC = () => {
   const [category, setCategory] = useState<'All' | TemplateCategory>('All');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(12);
   const [activeTemplate, setActiveTemplate] = useState<TemplateRegistryEntry | null>(null);
   const [savedMap, setSavedMap] = useState<SavedTemplatesMap>(() => {
     try {
@@ -138,6 +140,41 @@ export const App: React.FC = () => {
     });
   }, [category, search]);
 
+  useEffect(() => {
+    setPage(1);
+  }, [category, search, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const startIndex = (currentPage - 1) * pageSize;
+  const paginated = useMemo(
+    () => filtered.slice(startIndex, startIndex + pageSize),
+    [filtered, startIndex, pageSize]
+  );
+
+  const visiblePageNumbers = useMemo(() => {
+    const pages: Array<number | 'ellipsis'> = [];
+    if (totalPages <= 7) {
+      for (let i = 1; i <= totalPages; i++) pages.push(i);
+      return pages;
+    }
+    pages.push(1);
+    if (currentPage > 3) pages.push('ellipsis');
+    const start = Math.max(2, currentPage - 1);
+    const end = Math.min(totalPages - 1, currentPage + 1);
+    for (let i = start; i <= end; i++) pages.push(i);
+    if (currentPage < totalPages - 2) pages.push('ellipsis');
+    pages.push(totalPages);
+    return pages;
+  }, [totalPages, currentPage]);
+
+  const goToPage = (nextPage: number) => {
+    const clamped = Math.max(1, Math.min(totalPages, nextPage));
+    if (clamped === currentPage) return;
+    setPage(clamped);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   return (
     <div className="app-shell">
       <header className="top-bar">
@@ -194,7 +231,7 @@ export const App: React.FC = () => {
       </nav>
 
       <main className="gallery-grid">
-        {filtered.map((tpl) => (
+        {paginated.map((tpl) => (
           <GalleryCard
             key={tpl.id}
             template={tpl}
@@ -207,6 +244,64 @@ export const App: React.FC = () => {
           <div className="empty-state">No templates match &ldquo;{search}&rdquo;.</div>
         )}
       </main>
+
+      {filtered.length > 0 && (
+        <nav className="pagination-bar" aria-label="Gallery Pagination">
+          <div className="pagination-info">
+            Showing {startIndex + 1}–{Math.min(startIndex + pageSize, filtered.length)} of {filtered.length}
+          </div>
+
+          <div className="pagination-controls">
+            <button
+              type="button"
+              className="page-btn"
+              onClick={() => goToPage(currentPage - 1)}
+              disabled={currentPage <= 1}
+            >
+              Prev
+            </button>
+            {visiblePageNumbers.map((item, idx) =>
+              item === 'ellipsis' ? (
+                <span key={`ellipsis-${idx}`} className="page-ellipsis" aria-hidden="true">
+                  …
+                </span>
+              ) : (
+                <button
+                  key={item}
+                  type="button"
+                  className={`page-btn ${currentPage === item ? 'active' : ''}`}
+                  onClick={() => goToPage(item)}
+                  aria-current={currentPage === item ? 'page' : undefined}
+                >
+                  {item}
+                </button>
+              )
+            )}
+            <button
+              type="button"
+              className="page-btn"
+              onClick={() => goToPage(currentPage + 1)}
+              disabled={currentPage >= totalPages}
+            >
+              Next
+            </button>
+          </div>
+
+          <label className="pagination-size">
+            <span>Per page</span>
+            <select
+              className="res-select"
+              value={pageSize}
+              onChange={(e) => setPageSize(parseInt(e.target.value, 10))}
+            >
+              <option value={9}>9</option>
+              <option value={12}>12</option>
+              <option value={18}>18</option>
+              <option value={24}>24</option>
+            </select>
+          </label>
+        </nav>
+      )}
 
       {activeTemplate && (
         <InspectorModal
