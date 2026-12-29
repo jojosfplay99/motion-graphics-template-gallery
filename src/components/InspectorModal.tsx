@@ -122,6 +122,11 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
   const exitBufferSec = Math.min(0.5, Math.max(0.3, Number(propsState.exit_buffer_sec ?? 0.4)));
   const durationInFrames = Math.max(45, Math.round(durationSec * FPS));
 
+  const propsRef = useRef(propsState);
+  useEffect(() => {
+    propsRef.current = propsState;
+  }, [propsState]);
+
   useEffect(() => {
     return () => {
       if (isObjectUrl && videoUrl) {
@@ -129,6 +134,18 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
       }
     };
   }, [isObjectUrl, videoUrl]);
+
+  // Revoke any temporary uploaded panel videos (blob: URLs) when closing the editor
+  useEffect(() => {
+    return () => {
+      const current = propsRef.current;
+      for (const [k, v] of Object.entries(current)) {
+        if (k.endsWith('_video_url') && typeof v === 'string' && v.startsWith('blob:')) {
+          URL.revokeObjectURL(v);
+        }
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const player = playerRef.current;
@@ -156,12 +173,28 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
     setTimeout(() => setCopiedBanner(null), ms);
   };
 
+  const sanitizeExportProps = useCallback((raw: Record<string, unknown>) => {
+    const out: Record<string, unknown> = { ...raw };
+    for (const [k, v] of Object.entries(out)) {
+      if (typeof v === 'string' && (v.startsWith('blob:') || (k.endsWith('_video_url') && v.startsWith('data:video/')))) {
+        out[k] = '<temporary-local-video>';
+      }
+    }
+    return out;
+  }, []);
+
   const handleSaveClick = async () => {
     if (isSaving) return;
     setIsSaving(true);
     try {
+      const hasTempVideo = Object.entries(propsState).some(
+        ([k, v]) => typeof v === 'string' && (v.startsWith('blob:') || (k.endsWith('_video_url') && v.startsWith('data:video/')))
+      );
       await onSave(template.id, propsState);
-      flashBanner('Saved!');
+      flashBanner(
+        hasTempVideo ? 'Saved (temporary videos excluded)' : 'Saved!',
+        hasTempVideo ? 2800 : 2200
+      );
     } finally {
       setIsSaving(false);
     }
@@ -262,7 +295,8 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
     const endTime = Number((startTimeSec + durationSec).toFixed(3));
     const lastWordTime = Number(Math.max(startTimeSec, endTime - exitBufferSec).toFixed(3));
     const ext = exportFormat === 'mov' ? 'mov' : 'webm';
-    const { topic_label, start_time, duration_sec, exit_reason, ...restProps } = propsState;
+    const safeProps = sanitizeExportProps(propsState);
+    const { topic_label, start_time, duration_sec, exit_reason, ...restProps } = safeProps;
     return JSON.stringify(
       {
         id: `${template.id}_custom`,
@@ -284,12 +318,12 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
       null,
       2
     );
-  }, [propsState, startTimeSec, durationSec, exitBufferSec, exportFormat, template]);
+  }, [propsState, sanitizeExportProps, startTimeSec, durationSec, exitBufferSec, exportFormat, template]);
 
   const renderCliCommand = useMemo(() => {
     const scaleMap = { '720p': 1, '1080p': 1.5, '1440p': 2, '4k': 3 } as const;
     const scale = scaleMap[exportResolution];
-    const propsInline = JSON.stringify(propsState).replace(/'/g, "\\'");
+    const propsInline = JSON.stringify(sanitizeExportProps(propsState)).replace(/'/g, "\\'");
     if (exportFormat === 'mov') {
       return `npx remotion render src/compositions/RemotionRoot.tsx ${template.compositionId} ../output/overlays/${template.id}_${exportResolution}.mov --scale=${scale} --codec=prores --prores-profile=4444 --image-format=png --pixel-format=yuva444p10le --props='${propsInline}'`;
     }
@@ -297,7 +331,7 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
       return `npx remotion render src/compositions/RemotionRoot.tsx ${template.compositionId} ../output/overlays/${template.id}_${exportResolution}.mp4 --scale=${scale} --codec=h264 --props='${propsInline}'`;
     }
     return `npx remotion render src/compositions/RemotionRoot.tsx ${template.compositionId} ../output/overlays/${template.id}_${exportResolution}.webm --scale=${scale} --codec=vp9 --image-format=png --pixel-format=yuva420p --props='${propsInline}'`;
-  }, [propsState, exportFormat, exportResolution, template]);
+  }, [propsState, sanitizeExportProps, exportFormat, exportResolution, template]);
 
   const triggerBlobDownload = (blob: Blob, filename: string) => {
     const blobUrl = URL.createObjectURL(blob);

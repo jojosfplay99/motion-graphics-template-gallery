@@ -127,10 +127,15 @@ export const App: React.FC = () => {
             getSetting<TemplateMetaMap>('template_meta_overrides'),
           ]);
           if (!active) return;
-          idbTemplates = loadedTemplates;
+          idbTemplates = Object.fromEntries(
+            Object.entries(loadedTemplates).map(([id, entry]) => [
+              id,
+              entry?.props ? { ...entry, props: stripTempVideoUrls(entry.props) } : entry,
+            ])
+          );
           setDbAvailable(true);
-          if (Object.keys(loadedTemplates).length > 0) {
-            setSavedMap(loadedTemplates);
+          if (Object.keys(idbTemplates).length > 0) {
+            setSavedMap(idbTemplates);
           }
           if (storedTheme && typeof storedTheme === 'object') {
             setBrandTheme({ ...DEFAULT_BRAND_THEME, ...storedTheme });
@@ -280,25 +285,39 @@ export const App: React.FC = () => {
     [applyThemeToGallery, brandTheme]
   );
 
+  const stripTempVideoUrls = (props: Record<string, unknown>): Record<string, unknown> => {
+    const clean: Record<string, unknown> = { ...props };
+    for (const [k, v] of Object.entries(clean)) {
+      if (
+        typeof v === 'string' &&
+        (v.startsWith('blob:') || (k.endsWith('_video_url') && v.startsWith('data:video/')))
+      ) {
+        clean[k] = '';
+      }
+    }
+    return clean;
+  };
+
   const handleSaveTemplate = async (
     templateId: string,
     props: Record<string, unknown> | null
   ) => {
     const savedAt = new Date().toISOString();
+    const cleanProps = props === null ? null : stripTempVideoUrls(props);
     const next: SavedTemplatesMap = { ...savedMap };
-    if (props === null) {
+    if (cleanProps === null) {
       delete next[templateId];
     } else {
-      next[templateId] = { savedAt, props };
+      next[templateId] = { savedAt, props: cleanProps };
     }
     setSavedMap(next);
 
     if (dbAvailable) {
       try {
-        if (props === null) {
+        if (cleanProps === null) {
           await deleteSavedTemplate(templateId);
         } else {
-          await putSavedTemplate(templateId, savedAt, props);
+          await putSavedTemplate(templateId, savedAt, cleanProps);
         }
       } catch {
         // Fallback below
@@ -313,7 +332,7 @@ export const App: React.FC = () => {
       const resp = await fetch('/__saved', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ templateId, props }),
+        body: JSON.stringify({ templateId, props: cleanProps }),
       });
       const ct = resp.headers.get('content-type') || '';
       if (resp.ok && ct.includes('application/json')) {
